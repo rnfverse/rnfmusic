@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+. Cloud backup (Google Drive) carries the library only: the Room database (playlists,
+  favourites, history) and the playlist and profile pictures. It leaves out filesDir/datastore, the file
+  that holds YouTube cookies, tokens and the settings, so no login ever reaches the cloud.
+  Moving to a new phone by cable or directly is device to device and never touches the cloud, so there the
+  settings and logins come along too.
+-->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="root" />
-        <exclude domain="file" />
-        <exclude domain="database" />
-        <exclude domain="sharedpref" />
-        <exclude domain="external" />
+        <include domain="database" path="." />
+        <include domain="file" path="playlist_covers" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="root" />
-        <exclude domain="file" />
-        <exclude domain="database" />
-        <exclude domain="sharedpref" />
-        <exclude domain="external" />
+        <include domain="database" path="." />
+        <include domain="file" path="playlist_covers" />
+        <include domain="file" path="datastore" />
     </device-transfer>
 </data-extraction-rules>

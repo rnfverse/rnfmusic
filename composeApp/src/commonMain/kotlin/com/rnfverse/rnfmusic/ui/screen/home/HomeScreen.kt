@@ -1,9 +1,19 @@
 package com.rnfverse.rnfmusic.ui.screen.home
 
+import com.rnfverse.rnfmusic.ui.component.PlatformRefreshBox
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import com.rnfverse.rnfmusic.ui.component.SectionHeaderButton
+import com.rnfverse.rnfmusic.ui.component.SwitchAccountsDropdown
+import com.rnfverse.rnfmusic.ui.icon.ArrowForwardIos
+import com.rnfverse.rnfmusic.ui.icon.Person
+import com.rnfverse.ktorext.getEngine
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,14 +21,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.snapping.SnapLayoutInfoProvider
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,7 +64,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,13 +92,32 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.produceState
+import com.rnfverse.rnfmusic.auth.AuthBridge
+import com.rnfverse.rnfmusic.ui.component.NightHomeHeader
+import com.rnfverse.rnfmusic.ui.component.NightSkyBackdrop
+import com.rnfverse.rnfmusic.ui.component.RetroHomeHeader
+import com.rnfverse.rnfmusic.ui.component.RetroVinyl
+import com.rnfverse.rnfmusic.ui.theme.HomeLook
+import com.rnfverse.rnfmusic.ui.theme.HomeLookScope
+import com.rnfverse.rnfmusic.ui.theme.LocalHomeLook
+import com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -96,6 +135,7 @@ import com.kmpalette.rememberDominantColorState
 import com.rnfverse.common.CHART_SUPPORTED_COUNTRY
 import com.rnfverse.common.Config
 import com.rnfverse.domain.data.model.browse.album.Track
+import com.rnfverse.domain.utils.Telemetry
 import com.rnfverse.domain.data.model.home.HomeItem
 import com.rnfverse.domain.data.model.home.chart.Chart
 import com.rnfverse.domain.data.model.intent.GenericIntent
@@ -109,20 +149,30 @@ import com.rnfverse.domain.utils.toTrack
 import com.rnfverse.logger.Logger
 import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.openUrl
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
 import com.rnfverse.rnfmusic.expect.ui.HorizontalScrollBar
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
+import com.rnfverse.rnfmusic.expect.ui.layerBackdrop
+import com.rnfverse.rnfmusic.expect.ui.rememberBackdrop
 import com.rnfverse.rnfmusic.extension.angledGradientBackground
 import com.rnfverse.rnfmusic.extension.artworkScrimBrush
 import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
 import com.rnfverse.rnfmusic.extension.isScrollingUp
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
 import com.rnfverse.rnfmusic.extension.rgbFactor
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.BlogPromoDialog
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
 import com.rnfverse.rnfmusic.ui.component.Chip
+import com.rnfverse.rnfmusic.ui.component.CreateActions
+import com.rnfverse.rnfmusic.ui.component.LocalShowShelfAvatar
+import com.rnfverse.rnfmusic.ui.component.PickedForYouCard
+import com.rnfverse.rnfmusic.expect.ui.PlatformBackdrop
 import com.rnfverse.rnfmusic.ui.component.DropdownButton
 import com.rnfverse.rnfmusic.ui.component.EndOfPage
-import com.rnfverse.rnfmusic.ui.component.FootgunsStarDialog
+import com.rnfverse.rnfmusic.ui.component.ExpandableChip
+import com.rnfverse.rnfmusic.ui.component.HelpFeedbackSheet
 import com.rnfverse.rnfmusic.ui.component.HomeDiscoverSection
 import com.rnfverse.rnfmusic.ui.component.HomeItem
 import com.rnfverse.rnfmusic.ui.component.HomeItemContentPlaylist
@@ -145,6 +195,7 @@ import com.rnfverse.rnfmusic.ui.component.homeCardAspectRatio
 import com.rnfverse.rnfmusic.ui.component.rememberHolderPainter
 import com.rnfverse.rnfmusic.ui.icon.Groups
 import com.rnfverse.rnfmusic.ui.icon.History
+import com.rnfverse.rnfmusic.ui.icon.Help
 import com.rnfverse.rnfmusic.ui.icon.Notifications
 import com.rnfverse.rnfmusic.ui.icon.Settings
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
@@ -153,19 +204,28 @@ import com.rnfverse.rnfmusic.ui.navigation.destination.home.ListenTogetherDestin
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.MoodDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.NotificationDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.RecentlySongsDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.home.ProfileDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.SettingsDestination
+import com.rnfverse.rnfmusic.ui.component.ProfileAvatar
+import com.rnfverse.rnfmusic.viewModel.ProfileViewModel
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PodcastDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.login.LoginDestination
 import com.rnfverse.rnfmusic.ui.screen.library.LibraryDynamicPlaylistType
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
+import com.rnfverse.rnfmusic.ui.theme.LocalLiquidGlassEnabled
 import com.rnfverse.rnfmusic.ui.theme.desktopPanelDark
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.utils.VersionManager
 import com.rnfverse.rnfmusic.utils.eligiblePromos
-import com.rnfverse.rnfmusic.viewModel.FOOTGUNS_STAR_KEY
+import com.rnfverse.rnfmusic.utils.osRequirementOf
+import com.rnfverse.rnfmusic.viewModel.HomeCustomizeViewModel
+import com.rnfverse.rnfmusic.viewModel.HomeLocalShelvesViewModel
 import com.rnfverse.rnfmusic.viewModel.HomeViewModel
+import com.rnfverse.rnfmusic.viewModel.NightHours
+import com.rnfverse.rnfmusic.viewModel.NightModeViewModel
 import com.rnfverse.rnfmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_COMMUTE
 import com.rnfverse.rnfmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_ENERGIZE
 import com.rnfverse.rnfmusic.viewModel.HomeViewModel.Companion.HOME_PARAMS_FEEL_GOOD
@@ -183,7 +243,6 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -193,6 +252,9 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import rnfmusic.composeapp.generated.resources.Res
+import rnfmusic.composeapp.generated.resources.ic_youtube_music_wordmark
+import rnfmusic.composeapp.generated.resources.ic_youtube_music_mono
+import rnfmusic.composeapp.generated.resources.rnf_logo
 import rnfmusic.composeapp.generated.resources.all
 import rnfmusic.composeapp.generated.resources.app_name
 import rnfmusic.composeapp.generated.resources.cancel
@@ -207,9 +269,14 @@ import rnfmusic.composeapp.generated.resources.good_afternoon
 import rnfmusic.composeapp.generated.resources.good_evening
 import rnfmusic.composeapp.generated.resources.good_morning
 import rnfmusic.composeapp.generated.resources.good_night
+import rnfmusic.composeapp.generated.resources.guest
 import rnfmusic.composeapp.generated.resources.let_s_pick_a_playlist_for_you
 import rnfmusic.composeapp.generated.resources.let_s_start_with_a_radio
+import rnfmusic.composeapp.generated.resources.log_in_to_YouTube
 import rnfmusic.composeapp.generated.resources.log_in_warning
+import rnfmusic.composeapp.generated.resources.mood
+import rnfmusic.composeapp.generated.resources.notification
+import rnfmusic.composeapp.generated.resources.help_and_feedback
 import rnfmusic.composeapp.generated.resources.party
 import rnfmusic.composeapp.generated.resources.play_all
 import rnfmusic.composeapp.generated.resources.quick_picks
@@ -231,6 +298,110 @@ private const val BLOG_PROMO_KEY = "blog_promo_v1_seen"
 private const val PROMO_SETTLE_MS = 1_000L
 private const val PROMO_CLEAR_MS = 400L
 
+/** The order Home lists its rows in; anything not named here follows, in YouTube's order. */
+private val ShelfOrder =
+    listOf(
+        "listen again",
+        "quick pick",
+        "picked for you",
+        "recent",
+        "jump back in",
+        "new release",
+        "mixed for you",
+        "your mix",
+        "song mix",
+        "supermix",
+        "from the community",
+        "featured playlist",
+        "favourite artist",
+        "favorite artist",
+        "your playlist",
+        "daily discover",
+        "trending songs",
+        "heard in shorts",
+        "music video",
+    )
+
+private fun normaliseShelfTitle(title: String): String = title.lowercase().filter { it.isLetterOrDigit() || it == ' ' }.trim()
+
+private fun shelfRank(title: String): Int {
+    val clean = normaliseShelfTitle(title)
+    val i = ShelfOrder.indexOfFirst { clean.contains(it) }
+    return if (i < 0) ShelfOrder.size else i
+}
+
+/** A row YouTube makes about one artist: it names them, carries their picture and links to their page. */
+private fun HomeItem.isArtistShelf(): Boolean = !channelId.isNullOrEmpty() && !thumbnail.isNullOrEmpty()
+
+/** "Your daily discover" always gets the hero carousel, whatever shape YouTube sends it in. */
+private fun HomeItem.isDailyDiscover(): Boolean = normaliseShelfTitle(title).contains("daily discover")
+
+/** The single featured song RnfMusic picks (see HomeLocalShelvesViewModel); YouTube's own shelf of that name keeps its look. */
+private fun HomeItem.isPickedForYou(): Boolean =
+    contents.size == 1 && !contents[0]?.videoId.isNullOrEmpty() && normaliseShelfTitle(title).contains("picked for you")
+
+/**
+ * Keeps the first of every song, album or playlist in a row, judged by id: the same video, playlist or
+ * browse id twice is one item. Songs are also one when the title (ignoring "(feat. ...)" and punctuation)
+ * and the first named artist match, so "Swear On You" and "Swear On You (feat. Sakshi Holkar)" are one
+ * song. Nothing else is dropped: a song and a playlist that share a title, or songs without an artist,
+ * all stay, so a shelf never shows fewer items than YouTube sent.
+ */
+private fun HomeItem.withUniqueContents(): HomeItem {
+    val seenIds = HashSet<String>()
+    val seenSongs = HashSet<String>()
+    val unique =
+        contents.filter { c ->
+            if (c == null) return@filter true
+            val id = c.videoId?.takeIf { it.isNotEmpty() } ?: c.playlistId ?: c.browseId
+            if (id != null && !seenIds.add(id)) return@filter false
+            if (!c.videoId.isNullOrEmpty()) {
+                val title = normaliseContentTitle(c.title)
+                val artist = c.artists?.firstOrNull()?.name?.lowercase()?.trim().orEmpty()
+                if (title.isNotEmpty() && artist.isNotEmpty() && !seenSongs.add("$title|$artist")) return@filter false
+            }
+            true
+        }
+    return if (unique.size == contents.size) this else copy(contents = unique)
+}
+
+private fun normaliseContentTitle(title: String): String =
+    title
+        .lowercase()
+        .replace(Regex("\\([^)]*\\)|\\[[^]]*]"), " ")
+        .filter { it.isLetterOrDigit() || it == ' ' }
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+/** The rows RnfMusic builds itself; a YouTube shelf with the same kind of title is dropped in their favour. */
+private val LocalShelfKeys = listOf("quick pick", "recent", "jump back in", "favourite artist", "favorite artist", "your playlist")
+
+private fun localShelfKey(title: String): String? {
+    val clean = normaliseShelfTitle(title)
+    val key = LocalShelfKeys.firstOrNull { clean.contains(it) } ?: return null
+    return if (key == "favorite artist") "favourite artist" else key
+}
+
+private fun sameLocalShelf(
+    a: String,
+    b: String,
+): Boolean = localShelfKey(a)?.let { it == localShelfKey(b) } ?: false
+
+// The moods behind the Mood chip, each with the Home params it loads.
+private val homeMoods =
+    listOf(
+        Res.string.relax to HOME_PARAMS_RELAX,
+        Res.string.sleep to HOME_PARAMS_SLEEP,
+        Res.string.energize to HOME_PARAMS_ENERGIZE,
+        Res.string.sad to HOME_PARAMS_SAD,
+        Res.string.romance to HOME_PARAMS_ROMANCE,
+        Res.string.feel_good to HOME_PARAMS_FEEL_GOOD,
+        Res.string.workout to HOME_PARAMS_WORKOUT,
+        Res.string.party to HOME_PARAMS_PARTY,
+        Res.string.commute to HOME_PARAMS_COMMUTE,
+        Res.string.focus to HOME_PARAMS_FOCUS,
+    )
+
 private val listOfHomeChip =
     listOf(
         Res.string.all,
@@ -248,6 +419,11 @@ private val listOfHomeChip =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @ExperimentalFoundationApi
+/**
+ * Home. Wraps [HomeScreenContent] in the look it should wear: the Night look after dark (21:00 to 05:00,
+ * rechecked every minute) unless Settings -> Night theme is off, else Retro when that is the chosen Home
+ * style, else the normal theme. Settings -> Preview night theme shows Night in daytime too.
+ */
 @Composable
 fun HomeScreen(
     onScrolling: (onTop: Boolean) -> Unit = {},
@@ -256,13 +432,120 @@ fun HomeScreen(
     sharedViewModel: SharedViewModel =
         koinInject(),
     navController: NavController,
+    localShelvesViewModel: HomeLocalShelvesViewModel = koinViewModel(),
+) {
+    val nightViewModel: NightModeViewModel = koinViewModel()
+    val homeCustomize: HomeCustomizeViewModel = koinViewModel()
+    val retroOn by homeCustomize.retroLook.collectAsStateWithLifecycle()
+    val nightThemeOn by nightViewModel.themeEnabled.collectAsStateWithLifecycle()
+    val isNightHour by produceState(NightHours.isNight(now().hour)) {
+        while (true) {
+            delay(60_000)
+            value = NightHours.isNight(now().hour)
+        }
+    }
+    val look =
+        when {
+            nightThemeOn && (isNightHour || RnfUiPrefs.nightPreview) -> HomeLook.NIGHT
+            retroOn -> HomeLook.RETRO
+            else -> HomeLook.DEFAULT
+        }
+    HomeLookScope(look) {
+        HomeScreenContent(onScrolling, viewModel, sharedViewModel, navController, localShelvesViewModel)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun HomeScreenContent(
+    onScrolling: (onTop: Boolean) -> Unit = {},
+    viewModel: HomeViewModel =
+        koinViewModel(),
+    sharedViewModel: SharedViewModel =
+        koinInject(),
+    navController: NavController,
+    localShelvesViewModel: HomeLocalShelvesViewModel = koinViewModel(),
 ) {
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
     val isScrollingUp by scrollState.isScrollingUp()
     val accountInfo by viewModel.accountInfo.collectAsStateWithLifecycle()
-    val homeData by viewModel.homeItemList.collectAsStateWithLifecycle()
+    val params by viewModel.params.collectAsStateWithLifecycle()
+    val youtubeHomeData by viewModel.homeItemList.collectAsStateWithLifecycle()
     val newRelease by viewModel.newRelease.collectAsStateWithLifecycle()
+    // Rows YouTube Music has no equivalent of (Quick picks, Recents, Jump back in, Your favourite artists,
+    // Your playlists) are built from your own listening and library, then mixed into YouTube's list. Where
+    // YouTube also sends one of them, YouTube's own is shown and ours is left out.
+    val localShelves by localShelvesViewModel.shelves.collectAsStateWithLifecycle()
+    // A mood chosen on Home shows YouTube's own mood home untouched, the way SimpMusic does: no filtering, no
+    // rows of ours, and the round logo beside each shelf title.
+    val moodActive = params != null
+    val homeData =
+        remember(youtubeHomeData, localShelves, moodActive) {
+            val base =
+                if (moodActive) {
+                    youtubeHomeData
+                } else {
+                    youtubeHomeData + localShelves.filter { local -> youtubeHomeData.none { yt -> sameLocalShelf(local.title, yt.title) } }
+                }
+            // The same song, album or playlist twice in one row reads as a bug: keep the first of each.
+            base.map { it.withUniqueContents() }
+        }
+    // Sections the user switched off in Settings -> Customize home screen.
+    val homeCustomize: HomeCustomizeViewModel = koinViewModel()
+    val hiddenSections by homeCustomize.hidden.collectAsStateWithLifecycle()
+    val homeStyle by homeCustomize.homeStyle.collectAsStateWithLifecycle()
+    androidx.compose.runtime.SideEffect {
+        com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.homeRnf = homeStyle != HomeCustomizeViewModel.STYLE_CLASSIC
+    }
+    val shownSections by homeCustomize.shown.collectAsStateWithLifecycle()
+    // Shelves that are song cards ("Picked for you", "Your daily discover") are wanted whatever YouTube calls them.
+    // Song-card rows, and rows made for one artist (titled with the artist's name, with their picture), are wanted too.
+    val autoShelfTitles = remember(homeData) { homeData.filter { it.isSongCardShelf() || it.isArtistShelf() }.map { it.title }.toSet() }
+    val visibleHomeData =
+        remember(homeData, hiddenSections, shownSections, autoShelfTitles, moodActive, newRelease) {
+            if (moodActive) {
+                homeData
+            } else {
+                // New release is its own request, not part of YouTube's feed. It joins the shelves here (and takes
+                // its place in the fixed order) instead of waiting at the very bottom, which was only drawn after
+                // every page of the feed had been scrolled through.
+                val newReleaseShelves =
+                    if (HomeCustomizeViewModel.isVisible(HomeCustomizeViewModel.KEY_NEW_RELEASES, hiddenSections, shownSections)) {
+                        newRelease.filter { nr ->
+                            nr.contents.isNotEmpty() &&
+                                // YouTube's own feed may carry a shelf of the same name: one of them is enough.
+                                homeData.none { normaliseShelfTitle(it.title) == normaliseShelfTitle(nr.title) }
+                        }
+                    } else {
+                        emptyList()
+                    }
+                (
+                    homeData.filter { HomeCustomizeViewModel.isVisible(it.title, hiddenSections, shownSections, autoShelfTitles) } +
+                        newReleaseShelves
+                // Stable: shelves that are not named in the fixed order keep the order YouTube sent them in.
+                ).sortedBy { shelfRank(it.title) }
+            }
+        }
+    LaunchedEffect(homeData, moodActive) { if (!moodActive) homeCustomize.rememberShelfTitles(homeData.map { it.title }, homeData.filter { it.isSongCardShelf() || it.isArtistShelf() }.map { it.title }) }
+    // Night mode: when the app opens at night, ask which kind of music to play.
+    val nightViewModel: NightModeViewModel = koinViewModel()
+    // The look (night, retro or neither) is decided by the HomeScreen wrapper above and dresses this whole screen:
+    // the palette, the background behind it and the frames on the chips and tiles.
+    val homeLook = LocalHomeLook.current
+    val retroTheme = homeLook == HomeLook.RETRO
+    val nightTheme = homeLook == HomeLook.NIGHT
+    val nightProfileViewModel: ProfileViewModel = koinInject()
+    val nightChosenName by nightProfileViewModel.name.collectAsStateWithLifecycle()
+    val nightAuthUser by AuthBridge.user.collectAsStateWithLifecycle()
+    // First word of the name chosen on the Profile page, else the app account's, else the YouTube one.
+    val greetingName =
+        nightChosenName
+            .ifBlank { nightAuthUser?.name.orEmpty() }
+            .ifBlank { accountInfo?.first.orEmpty() }
+            .trim()
+            .substringBefore(' ')
+    LaunchedEffect(Unit) { if (nightViewModel.shouldPrompt()) com.rnfverse.rnfmusic.ui.component.NightMoodPanel.visible = true }
     val chart by viewModel.chart.collectAsStateWithLifecycle()
     val moodMomentAndGenre by viewModel.exploreMoodItem.collectAsStateWithLifecycle()
     val chartLoading by viewModel.loadingChart.collectAsStateWithLifecycle()
@@ -270,12 +553,12 @@ fun HomeScreen(
     var accountShow by rememberSaveable {
         mutableStateOf(false)
     }
+    val offlineOnly by viewModel.offlineOnly.collectAsStateWithLifecycle()
     val regionChart by viewModel.regionCodeChart.collectAsStateWithLifecycle()
     val reloadDestination by sharedViewModel.reloadDestination.collectAsStateWithLifecycle()
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
     val chipRowState = rememberScrollState()
-    val params by viewModel.params.collectAsStateWithLifecycle()
     val homeListState by viewModel.homeListState.collectAsStateWithLifecycle()
     val continuation by viewModel.continuation.collectAsStateWithLifecycle()
 
@@ -314,7 +597,12 @@ fun HomeScreen(
     }
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
     val mainHomeThumbnail by viewModel.mainHomeThumbnail.collectAsStateWithLifecycle()
-    val networkLoader = rememberNetworkLoader(HttpClient(CIO))
+    // YouTube's Home backdrop, drawn over the tint taken from the first card's artwork. A response
+    // that carries none keeps the tint alone, and a failed load drops the image and its scrim,
+    // leaving the tint as it was.
+    val headerImage by viewModel.homeBackground.collectAsStateWithLifecycle()
+    var headerImageFailed by remember(headerImage) { mutableStateOf(false) }
+    val networkLoader = rememberNetworkLoader(HttpClient(getEngine()))
     val dominantColorState =
         rememberDominantColorState(
             defaultColor = backgroundColor,
@@ -364,8 +652,18 @@ fun HomeScreen(
         mutableIntStateOf(0)
     }
 
+    var moodExpanded by rememberSaveable {
+        mutableStateOf(false)
+    }
+    // Derived, so scrolling recomposes only when the page reaches or leaves its very top.
+    val atTop by remember {
+        derivedStateOf { scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0 }
+    }
     val hazeState =
         rememberHazeState()
+    // The floating chip row refracts the page scrolling under it, so the page is the glass source and
+    // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
+    val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
 
     LaunchedEffect(scrollState) {
         snapshotFlow { scrollState.firstVisibleItemIndex }
@@ -428,7 +726,9 @@ fun HomeScreen(
             }
         }
 
-    LaunchedEffect(key1 = shouldStartPaginate.value) {
+    // Keyed on the list size and the loader's state too: with most shelves filtered out the end of the list is
+    // already on screen, so "reached the end" never changes and, keyed on that alone, only one page would ever load.
+    LaunchedEffect(shouldStartPaginate.value, homeListState, homeData.size) {
         Logger.d("HomeScreen", "shouldStartPaginate: ${shouldStartPaginate.value}")
         Logger.d("HomeScreen", "homeListState: $homeListState")
         Logger.d("HomeScreen", "Continuation: $continuation")
@@ -461,23 +761,6 @@ fun HomeScreen(
                     isDismissOnly = false,
                 )
                 showReviewDialog = false
-            },
-        )
-    }
-
-    if (showFootgunsDialog) {
-        FootgunsStarDialog(
-            onDismissRequest = {
-                // "Later" advances OPEN_APP_TIME, the same way the review and share-lyrics dialogs do.
-                // Home's launch effect runs again every time Home re-enters composition, reading the
-                // stored count; leaving it untouched kept the milestone condition true, so the prompt
-                // came back on every return to Home until the app was restarted.
-                showFootgunsDialog = false
-                sharedViewModel.onDoneReview(isDismissOnly = true)
-            },
-            onDoneStar = {
-                sharedViewModel.putString(FOOTGUNS_STAR_KEY, "true")
-                showFootgunsDialog = false
             },
         )
     }
@@ -534,7 +817,15 @@ fun HomeScreen(
         val youTubeLoggedIn = sharedViewModel.getYouTubeLoggedIn().first() == TRUE
         val shown = sharedViewModel.shownPromos()
         val promos = sharedViewModel.cachedPromos().first()
-        val eligible = eligiblePromos(promos, VersionManager.getVersionName(), language, localTracking, youTubeLoggedIn)
+        val eligible =
+            eligiblePromos(
+                promos,
+                VersionManager.getVersionName(),
+                language,
+                localTracking,
+                youTubeLoggedIn,
+                os = osRequirementOf(getPlatform().osName()),
+            )
         val banner =
             eligible
                 .firstOrNull { (promo, _) -> promo.id.orEmpty() !in shown }
@@ -587,11 +878,15 @@ fun HomeScreen(
         }
     }
     promoBanner?.takeIf { it == promoClearFor && !promoBlocked }?.let { banner ->
-        LaunchedEffect(banner.id) { Logger.i("Promo", "On screen: ${banner.id}") }
+        LaunchedEffect(banner.id) {
+            Logger.i("Promo", "On screen: ${banner.id}")
+            Telemetry.event("promo", "id" to banner.id, "action" to "shown")
+        }
         PromoBanner(
             banner = banner,
             onOpen = {
                 Logger.i("Promo", "Opened ${banner.id}: ${banner.link}")
+                Telemetry.event("promo", "id" to banner.id, "action" to "opened")
                 promoBanner = null
                 sharedViewModel.markPromoShown(banner.id)
                 val link = banner.link
@@ -612,6 +907,7 @@ fun HomeScreen(
             },
             onClose = {
                 Logger.i("Promo", "Closed ${banner.id}")
+                Telemetry.event("promo", "id" to banner.id, "action" to "closed")
                 promoBanner = null
                 sharedViewModel.markPromoShown(banner.id)
             },
@@ -627,59 +923,105 @@ fun HomeScreen(
         var doNotShowAgain by rememberSaveable {
             mutableStateOf(false)
         }
-        AlertDialog(
-            title = {
-                Text(stringResource(Res.string.warning))
-            },
-            text = {
-                Column {
-                    Text(text = stringResource(Res.string.log_in_warning))
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    doNotShowAgain = !doNotShowAgain
-                                }.fillMaxWidth(),
-                    ) {
-                        Checkbox(
-                            checked = doNotShowAgain,
-                            onCheckedChange = {
-                                doNotShowAgain = it
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { viewModel.doneShowLogInAlert() },
+        ) {
+            val cardShape = RoundedCornerShape(28.dp)
+            val connectRed = Color(0xFFE53935)
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Color(0xFF15151C))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), cardShape)
+                        .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Image(
+                    painterResource(Res.drawable.ic_youtube_music_wordmark),
+                    contentDescription = "YouTube Music",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.height(40.dp),
+                )
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "Connect to YouTube",
+                    style = typo().titleLarge,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Connect your YouTube Music account to unlock your playlists, liked songs, and personalized recommendations.",
+                    style = typo().bodyMedium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { doNotShowAgain = !doNotShowAgain }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    Checkbox(
+                        checked = doNotShowAgain,
+                        onCheckedChange = { doNotShowAgain = it },
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(Res.string.do_not_show_again),
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = typo().bodySmall,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.horizontalGradient(listOf(connectRed, Color(0xFFFF1744))))
+                            .clickable {
+                                viewModel.doneShowLogInAlert(doNotShowAgain)
+                                navController.navigate(LoginDestination)
                             },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Image(
+                            painterResource(Res.drawable.ic_youtube_music_mono),
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(stringResource(Res.string.do_not_show_again))
+                        Text(
+                            text = "Connect",
+                            color = Color.White,
+                            style = typo().titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.doneShowLogInAlert(doNotShowAgain)
-                    navController.navigate(LoginDestination)
-                }) {
-                    Text(stringResource(Res.string.go_to_log_in_page))
+                Spacer(Modifier.height(6.dp))
+                TextButton(
+                    onClick = { viewModel.doneShowLogInAlert(doNotShowAgain) },
+                ) {
+                    Text("Not now", color = Color.White.copy(alpha = 0.65f))
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    viewModel.doneShowLogInAlert(doNotShowAgain)
-                }) {
-                    Text(stringResource(Res.string.cancel))
-                }
-            },
-            onDismissRequest = {
-                viewModel.doneShowLogInAlert()
-            },
-        )
+            }
+        }
     }
 
     Box {
-        PullToRefreshBox(
+        PlatformRefreshBox(
             modifier =
                 Modifier
+                    .then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier)
                     .hazeSource(hazeState),
             state = pullToRefreshState,
             onRefresh = onRefresh,
@@ -703,11 +1045,12 @@ fun HomeScreen(
                 )
             },
         ) {
-            Crossfade(targetState = loading, label = "Home Shimmer") { loading ->
+            Crossfade(targetState = loading && !offlineOnly, label = "Home Shimmer") { loading ->
                 if (!loading) {
-                    if (homeData.isEmpty()) {
+                    if (homeData.isEmpty() || offlineOnly) {
                         OfflineErrorState(
-                            onRetry = onRefresh,
+                            offlineOnly = offlineOnly,
+                            onRetry = if (offlineOnly) viewModel::turnOffOfflineOnly else onRefresh,
                             onOpenDownloaded = {
                                 navController.navigate(
                                     LibraryDynamicPlaylistDestination(
@@ -722,9 +1065,9 @@ fun HomeScreen(
                         state = scrollState,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        itemsIndexed(homeData, key = { _, item ->
-                            item.hashCode().toString() + (mainHomeThumbnail ?: "nothumb")
-                        }) { index, item ->
+                        // Position plus title: unique, and cheap. hashCode() of a whole shelf (every item in it, every
+                        // thumbnail) was recomputed for each row on every layout pass while scrolling.
+                        itemsIndexed(visibleHomeData, key = { index, item -> "$index:${item.title}" }) { index, item ->
                             Box {
                                 if (index == 0) {
                                     Box(
@@ -738,30 +1081,88 @@ fun HomeScreen(
                                                 // straight across Home. Sized by the item, the
                                                 // bottom scrim always lands on the item's edge.
                                                 .matchParentSize()
-                                                .angledGradientBackground(listOf(animatedColor, pageBackground), 25f),
+                                                .then(
+                                                    if (nightTheme || retroTheme) Modifier else Modifier.angledGradientBackground(listOf(animatedColor, pageBackground), 25f),
+                                                ),
                                     ) {
-                                        Box(
-                                            modifier =
+                                        if (nightTheme) {
+                                            NightSkyBackdrop(
+                                                topInset = with(LocalDensity.current) { topAppBarHeightPx.toDp() },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        if (retroTheme) {
+                                            RetroVinyl(
+                                                topInset = with(LocalDensity.current) { topAppBarHeightPx.toDp() },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                        if (headerImage != null && !headerImageFailed && !nightTheme && !retroTheme) {
+                                            AsyncImage(
+                                                model =
+                                                    ImageRequest
+                                                        .Builder(LocalPlatformContext.current)
+                                                        .data(headerImage)
+                                                        .crossfade(550)
+                                                        .build(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                onError = { headerImageFailed = true },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            // Always over the image, which can be very bright: a layer of the
+                                            // page's own colour tones it down in either theme and fades it
+                                            // into the page along the tint's own 25° line, not in a flat
+                                            // band at the bottom.
+                                            Box(
                                                 Modifier
-                                                    .fillMaxWidth()
-                                                    .height(180.dp)
-                                                    .align(Alignment.BottomCenter)
-                                                    .background(artworkScrimBrush(pageBackground)),
-                                        )
+                                                    .fillMaxSize()
+                                                    .angledGradientBackground(listOf(pageBackground.copy(alpha = 0.6f), pageBackground), 25f),
+                                            )
+                                        }
+                                        if (!nightTheme && !retroTheme) {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .height(180.dp)
+                                                        .align(Alignment.BottomCenter)
+                                                        .background(artworkScrimBrush(pageBackground)),
+                                            )
+                                        }
                                     }
                                 }
+                                Column {
+                                    if (index == 0) {
+                                        // The header's own height plus 8dp, so the first row does not sit under
+                                        // the chips. The RnfMix / Listening Today tiles live here, inside the
+                                        // first item, so the tinted glow behind this item covers them too.
+                                        Spacer(
+                                            Modifier.height(
+                                                with(LocalDensity.current) { topAppBarHeightPx.toDp() } + 8.dp,
+                                            ),
+                                        )
+                                        if (retroTheme) {
+                                            RetroHomeHeader(name = greetingName)
+                                        }
+                                        if (nightTheme) {
+                                            NightHomeHeader(
+                                                name = greetingName,
+                                                onNightMood = { com.rnfverse.rnfmusic.ui.component.NightMoodPanel.visible = true },
+                                            )
+                                        }
+                                        if (com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.homeRnf) {
+                                            com.rnfverse.rnfmusic.ui.component.RnfHomeHeader(
+                                                onOpenRnfMix = { navController.navigate(com.rnfverse.rnfmusic.ui.navigation.destination.library.RnfMixDestination) },
+                                                onOpenAnalytics = { navController.navigate(com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination) },
+                                            )
+                                        }
+                                    }
                                 Column(
                                     modifier =
                                         Modifier
                                             .padding(horizontal = 15.dp),
                                 ) {
-                                    if (index == 0) {
-                                        Spacer(
-                                            Modifier.height(
-                                                with(LocalDensity.current) { topAppBarHeightPx.toDp() },
-                                            ),
-                                        )
-                                    }
                                     Spacer(modifier = Modifier.height(8.dp))
                                     if (index == 0 && accountInfo != null && accountShow) {
                                         AccountLayout(
@@ -810,18 +1211,25 @@ fun HomeScreen(
                                                 viewModel = viewModel,
                                             )
                                         }
-                                    } else if (item.isSongCardShelf()) {
+                                    } else if (item.isPickedForYou()) {
+                                        PickedForYouCard(data = item, navController = navController)
+                                    } else if (item.isDailyDiscover() || (item.isSongCardShelf() && localShelfKey(item.title) == null)) {
+                                        // The big carousel is "Your daily discover"'s look. Recents and the other rows RnfMusic builds
+                                        // are plain rows, even when they happen to hold only songs.
                                         HomeDiscoverSection(
                                             data = item,
                                             navController = navController,
                                             homeViewModel = viewModel,
                                         )
                                     } else {
-                                        HomeItem(
-                                            navController = navController,
-                                            data = item,
-                                        )
+                                        androidx.compose.runtime.CompositionLocalProvider(LocalShowShelfAvatar provides moodActive) {
+                                            HomeItem(
+                                                navController = navController,
+                                                data = item,
+                                            )
+                                        }
                                     }
+                                }
                                 }
                             }
                         }
@@ -840,25 +1248,9 @@ fun HomeScreen(
                             }
                         }
                         if (homeListState == ListState.PAGINATION_EXHAUST) {
-                            items(newRelease, key = { it.hashCode() }) {
-                                AnimatedVisibility(
-                                    visible = newRelease.isNotEmpty(),
-                                ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 15.dp),
-                                    ) {
-                                        HomeItem(
-                                            navController = navController,
-                                            data = it,
-                                        )
-                                    }
-                                }
-                            }
                             item {
                                 AnimatedVisibility(
-                                    visible = moodMomentAndGenre != null,
+                                    visible = moodMomentAndGenre != null && HomeCustomizeViewModel.isVisible(HomeCustomizeViewModel.KEY_MOODS, hiddenSections, shownSections),
                                 ) {
                                     Box(
                                         modifier =
@@ -874,7 +1266,7 @@ fun HomeScreen(
                                     }
                                 }
                             }
-                            item {
+                            if (HomeCustomizeViewModel.isVisible(HomeCustomizeViewModel.KEY_CHARTS, hiddenSections, shownSections)) item {
                                 Column(
                                     Modifier
                                         .padding(vertical = 10.dp)
@@ -931,6 +1323,14 @@ fun HomeScreen(
                             EndOfPage()
                         }
                     }
+                    VerticalScrollBar(
+                        scrollState = scrollState,
+                        modifier =
+                            Modifier.padding(
+                                top = with(LocalDensity.current) { topAppBarHeightPx.toDp() },
+                                bottom = DesktopMiniPlayerClearance,
+                            ),
+                    )
                 } else {
                     Column {
                         Spacer(
@@ -945,8 +1345,11 @@ fun HomeScreen(
                 }
             }
         }
+        // Spotify's header: the avatar, the chips and Create on one row, with no app bar. At the
+        // top of the page it sits straight on the artwork glow; once the page scrolls under it, the blurred
+        // bar fades in behind it.
         AnimatedContent(
-            targetState = scrollState.firstVisibleItemIndex == 0 && scrollState.firstVisibleItemScrollOffset == 0,
+            targetState = atTop,
             transitionSpec = {
                 fadeIn(tween(300)).togetherWith(fadeOut(tween(300)))
             },
@@ -966,69 +1369,96 @@ fun HomeScreen(
                             topAppBarHeightPx = coordinates.size.height
                         },
             ) {
-                AnimatedVisibility(
-                    visible = isScrollingUp,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    HomeTopAppBar(navController)
-                }
-                AnimatedVisibility(
-                    visible = !isScrollingUp,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    Spacer(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(
-                                    WindowInsets.statusBars,
-                                ),
+                Spacer(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.statusBars,
+                            ),
+                )
+                // The avatar stays put and the chips scroll only to its right, clipped there instead of
+                // passing over it, each end faded while chips wait past that edge. On a phone held
+                // upright Create rides at the end of the chip row: the row is at least as wide as its
+                // strip, so at rest Create sits at the right edge, and a Mood that opens wide pushes it
+                // along instead of sliding under it. On Desktop and in landscape Create stays put at the
+                // right edge, like the avatar.
+                val createPinned = getPlatform() == Platform.Desktop || getScreenSizeInfo().let { it.wDP >= it.hDP }
+                val chipHeadFade by animateFloatAsState(if (chipRowState.canScrollBackward) 1f else 0f)
+                val chipTailFade by animateFloatAsState(if (chipRowState.canScrollForward) 1f else 0f)
+                // Notifications moved into the avatar menu, Listen Together into the Create sheet.
+                val createActions: @Composable () -> Unit = {
+                    CreateActions(
+                        backdrop = chipBackdrop,
+                        navController = navController,
+                        onSettings = { navController.navigate(SettingsDestination) },
                     )
                 }
                 Row(
                     modifier =
                         Modifier
-                            .horizontalScroll(chipRowState)
-                            .padding(vertical = 8.dp, horizontal = 15.dp)
-                            .background(Color.Transparent),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOfHomeChip.forEach { id ->
-                        val isSelected =
-                            when (params) {
-                                HOME_PARAMS_RELAX -> id == Res.string.relax
-                                HOME_PARAMS_SLEEP -> id == Res.string.sleep
-                                HOME_PARAMS_ENERGIZE -> id == Res.string.energize
-                                HOME_PARAMS_SAD -> id == Res.string.sad
-                                HOME_PARAMS_ROMANCE -> id == Res.string.romance
-                                HOME_PARAMS_FEEL_GOOD -> id == Res.string.feel_good
-                                HOME_PARAMS_WORKOUT -> id == Res.string.workout
-                                HOME_PARAMS_PARTY -> id == Res.string.party
-                                HOME_PARAMS_COMMUTE -> id == Res.string.commute
-                                HOME_PARAMS_FOCUS -> id == Res.string.focus
-                                else -> id == Res.string.all
-                            }
-                        Chip(
-                            isAnimated = loading,
-                            isSelected = isSelected,
-                            text = stringResource(id),
+                    Box(Modifier.padding(start = 16.dp, end = 8.dp)) {
+                        HomeAccountButton(
+                            accountName = accountInfo?.first,
+                            thumbnailUrl = accountInfo?.second,
+                            navController = navController,
+                        )
+                    }
+                    BoxWithConstraints(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxHeight()
+                                    .chipStripEdgeFades(32.dp, start = { chipHeadFade }, end = { chipTailFade })
+                                    .mouseDragScroll(chipRowState)
+                                    .horizontalScroll(chipRowState)
+                                    .widthIn(min = maxWidth)
+                                    .padding(end = if (createPinned) 0.dp else 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            when (id) {
-                                Res.string.all -> viewModel.setParams(null)
-                                Res.string.relax -> viewModel.setParams(HOME_PARAMS_RELAX)
-                                Res.string.sleep -> viewModel.setParams(HOME_PARAMS_SLEEP)
-                                Res.string.energize -> viewModel.setParams(HOME_PARAMS_ENERGIZE)
-                                Res.string.sad -> viewModel.setParams(HOME_PARAMS_SAD)
-                                Res.string.romance -> viewModel.setParams(HOME_PARAMS_ROMANCE)
-                                Res.string.feel_good -> viewModel.setParams(HOME_PARAMS_FEEL_GOOD)
-                                Res.string.workout -> viewModel.setParams(HOME_PARAMS_WORKOUT)
-                                Res.string.party -> viewModel.setParams(HOME_PARAMS_PARTY)
-                                Res.string.commute -> viewModel.setParams(HOME_PARAMS_COMMUTE)
-                                Res.string.focus -> viewModel.setParams(HOME_PARAMS_FOCUS)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Chip(
+                                    isAnimated = loading,
+                                    isSelected = params == null && !moodExpanded,
+                                    text = stringResource(Res.string.all),
+                                    backdrop = chipBackdrop,
+                                ) {
+                                    moodExpanded = false
+                                    viewModel.setParams(null)
+                                }
+                                ExpandableChip(
+                                    text = stringResource(Res.string.mood),
+                                    options = homeMoods.map { stringResource(it.first) },
+                                    selectedIndex = homeMoods.indexOfFirst { it.second == params }.takeIf { it >= 0 },
+                                    expanded = moodExpanded,
+                                    onExpandedChange = { moodExpanded = it },
+                                    onSelect = { index ->
+                                        moodExpanded = false
+                                        viewModel.setParams(homeMoods[index].second)
+                                    },
+                                    isAnimated = loading,
+                                    backdrop = chipBackdrop,
+                                )
+                            }
+                            if (!createPinned) {
+                                Box(Modifier.padding(start = 8.dp)) { createActions() }
                             }
                         }
+                    }
+                    if (createPinned) {
+                        Box(Modifier.padding(start = 8.dp, end = 16.dp)) { createActions() }
                     }
                 }
             }
@@ -1038,7 +1468,10 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeTopAppBar(navController: NavController) {
+fun HomeTopAppBar(
+    navController: NavController,
+    backdrop: PlatformBackdrop,
+) {
     val hour =
         remember {
             val date = now().time
@@ -1088,7 +1521,6 @@ fun HomeTopAppBar(navController: NavController) {
                 navController.navigate(RecentlySongsDestination)
             }
             // Fourth button, immediately before Settings — the position the design canvas fixes.
-            ListenTogetherIconButton { navController.navigate(ListenTogetherDestination) }
             RippleIconButton(imageVector = SimpIcons.Settings, tint = MaterialTheme.colorScheme.onBackground) {
                 navController.navigate(SettingsDestination)
             }
@@ -1150,6 +1582,200 @@ fun AccountLayout(
 
 // Portrait fills the width with one column (the next one peeking in). On a landscape window that one
 // column stretched across the whole screen, so every row there is capped instead.
+/**
+ * The avatar at the start of Home's header. It opens a menu: the picture and name at the top open
+ * the Profile page, then come Notifications, and signed out there is a YouTube log-in button. The
+ * avatar shows the photo chosen on the Profile page, else the YouTube account's picture when signed
+ * in, else a person glyph.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeAccountButton(
+    accountName: String?,
+    thumbnailUrl: String?,
+    navController: NavController,
+    profileViewModel: ProfileViewModel = koinInject(),
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    var showSwitchAccounts by remember { mutableStateOf(false) }
+    val profilePhoto by profileViewModel.photo.collectAsStateWithLifecycle()
+    val chosenName by profileViewModel.name.collectAsStateWithLifecycle()
+    var showHelp by remember { mutableStateOf(false) }
+    // Sign-out blanks the stored account name, so a blank name is the signed-out state.
+    val signedIn = !accountName.isNullOrBlank()
+    val displayName = chosenName.ifBlank { if (signedIn) accountName.orEmpty() else stringResource(Res.string.guest) }
+    val hour = remember { now().time.hour }
+    val greeting =
+        stringResource(
+            when (hour) {
+                in 6..12 -> Res.string.good_morning
+                in 13..17 -> Res.string.good_afternoon
+                in 18..23 -> Res.string.good_evening
+                else -> Res.string.good_night
+            },
+        )
+    Box {
+        AccountAvatar(
+            signedIn = signedIn,
+            thumbnailUrl = thumbnailUrl,
+            profilePhoto = profilePhoto,
+            // The Create pill's height, as Apple sizes an avatar like the glass buttons beside it.
+            size = 44.dp,
+            contentDescription = displayName,
+            modifier =
+                Modifier.combinedClickable(
+                    onClick = { menuOpen = true },
+                    onLongClick = { showSwitchAccounts = true },
+                    onDoubleClick = {
+                        val vault = com.rnfverse.rnfmusic.auth.AccountVaultBridge.controller
+                        val list = vault?.accounts?.value.orEmpty()
+                        if (vault != null && list.size > 1) {
+                            val idx = list.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+                            val next = list[(idx + 1) % list.size]
+                            if (next.id != list[idx].id) vault.switchTo(next.id)
+                        } else {
+                            showSwitchAccounts = true
+                        }
+                    },
+                ),
+        )
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            // The draft's 280dp (also Material's widest menu item) instead of wrapping its content,
+            // which left the menu as narrow as its longest row. Capped, not fixed: a window narrower
+            // than that gets a menu as wide as the window instead of one that runs off it.
+            modifier =
+                Modifier
+                    .widthIn(max = 280.dp)
+                    .fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            // The picture and the name open the Switch accounts sheet; Manage accounts goes to Profile.
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            menuOpen = false
+                            showSwitchAccounts = true
+                        }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AccountAvatar(
+                    signedIn = signedIn,
+                    thumbnailUrl = thumbnailUrl,
+                    profilePhoto = profilePhoto,
+                    size = 40.dp,
+                    contentDescription = null,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(text = displayName, style = typo().titleSmall, maxLines = 1)
+                    Text(text = greeting, style = typo().bodySmall)
+                }
+                Icon(
+                    imageVector = SimpIcons.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = LocalContentColor.current.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.notification), style = typo().bodyMedium) },
+                leadingIcon = { Icon(SimpIcons.Notifications, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    navController.navigate(NotificationDestination)
+                },
+            )
+            // Where YouTube Music keeps it too: profile picture > Help & feedback.
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.help_and_feedback), style = typo().bodyMedium) },
+                leadingIcon = { Icon(SimpIcons.Help, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    showHelp = true
+                },
+            )
+            if (!signedIn) {
+                Button(
+                    onClick = {
+                        menuOpen = false
+                        navController.navigate(LoginDestination)
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(Res.string.log_in_to_YouTube), color = LocalContentColor.current)
+                }
+            }
+        }
+    }
+    if (showHelp) HelpFeedbackSheet(onDismiss = { showHelp = false })
+    SwitchAccountsDropdown(
+        expanded = showSwitchAccounts,
+        activeDisplayName = displayName,
+        activePhoto = profilePhoto,
+        onDismiss = { showSwitchAccounts = false },
+        onManageAccounts = { navController.navigate(ProfileDestination) },
+    )
+}
+
+@Composable
+private fun AccountAvatar(
+    signedIn: Boolean,
+    thumbnailUrl: String?,
+    profilePhoto: String,
+    size: Dp,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+) {
+    // A photo chosen on the Profile page wins over the YouTube account's picture.
+    if (profilePhoto.isNotBlank()) {
+        ProfileAvatar(photo = profilePhoto, size = size, modifier = modifier)
+        return
+    }
+    val avatarModifier =
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .then(modifier)
+    if (signedIn && !thumbnailUrl.isNullOrBlank()) {
+        AsyncImage(
+            model =
+                ImageRequest
+                    .Builder(LocalPlatformContext.current)
+                    .data(thumbnailUrl)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .diskCacheKey(thumbnailUrl)
+                    .crossfade(true)
+                    .build(),
+            placeholder = rememberHolderPainter(),
+            error = rememberHolderPainter(),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = avatarModifier,
+        )
+    } else {
+        Box(
+            modifier = avatarModifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = SimpIcons.Person,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(size * 0.6f),
+            )
+        }
+    }
+}
+
+// Portrait fills the width with one column (the next one peeking in). On a landscape window that one
+// column stretched across the whole screen, so every row there is capped instead.
 private val LandscapeGridItemMaxWidth = 400.dp
 
 // A card shelf of songs only that leads to no page of its own ("Your daily discover"). List shelves
@@ -1186,9 +1812,12 @@ fun QuickPicks(
         )
     }
 
+    // Quick picks draws its own header, and its 8dp around the block and 5dp around the title are
+    // gaps no other shelf has: on Android they stood it 8dp further off the shelf above than the rest.
+    val compact = getPlatform() == Platform.Android
     Column(
         Modifier
-            .padding(vertical = 8.dp)
+            .padding(vertical = if (compact) 0.dp else 8.dp)
             .onGloballyPositioned { coordinates ->
                 with(density) {
                     widthDp = (coordinates.size.width).toDp()
@@ -1209,7 +1838,7 @@ fun QuickPicks(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 5.dp),
+                            .padding(vertical = if (compact) 0.dp else 5.dp),
                 )
             }
             if (homeItem.playAllEndpoint != null) {
@@ -1230,7 +1859,16 @@ fun QuickPicks(
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
         ) {
-            items(homeItem.contents, key = { it.hashCode() }) {
+            // The key is an id plus the position, never hashCode(): that walks the whole item on every pass
+            // and gives two empty entries the same key.
+            items(
+                count = homeItem.contents.size,
+                key = { index ->
+                    val c = homeItem.contents[index]
+                    "${c?.videoId ?: c?.playlistId ?: c?.browseId ?: c?.title.orEmpty()}#$index"
+                },
+            ) { index ->
+                val it = homeItem.contents[index]
                 if (it != null) {
                     QuickPicksItem(
                         onClick = {
@@ -1464,7 +2102,7 @@ fun ChartData(
                         onClick = { navController.navigate(PodcastDestination(podcastId = data.browseId)) },
                         data = data,
                         widthDp = if (isPortrait) gridWidthDp else minOf(gridWidthDp, LandscapeGridItemMaxWidth),
-                        thumbnailShape = RoundedCornerShape(8.dp),
+                        thumbnailShape = ArtworkShape,
                         subtitle = data.subscribers,
                     )
                 }

@@ -9,15 +9,12 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.Month
 
 object Config {
-    /**
-     * Anything else is our APK renamed and re-signed by someone. The last one is the vivo build
-     * (vivoAndroidApp): vivo's Origin Island only follows packages on vivo's own list.
-     */
+    /** Anything else is our APK renamed and re-signed by someone. */
     val OFFICIAL_PACKAGE_NAMES =
         setOf(
+            "com.rnf.music",
             "com.rnfverse.rnfmusic",
             "com.rnfverse.rnfmusic.dev",
-            "com.spotify.music",
         )
 
     const val SPOTIFY_LOG_IN_URL: String = "https://accounts.spotify.com/en/login"
@@ -36,13 +33,13 @@ object Config {
      * GitHub (tag like v1.0.1, APK attached), point Ytmusic.checkForGithubReleaseUpdate at your repo,
      * then set this to true.
      */
-    const val UPDATE_CHECK_ENABLED = false
+    const val UPDATE_CHECK_ENABLED = true
 
     /**
      * Announcement notifications: URL of an RSS 2.0 file you host (GitHub Pages works). Blank = none.
      * Android checks it once a day and shows a notification for a new item.
      */
-    const val ANNOUNCEMENT_FEED_URL = ""
+    const val ANNOUNCEMENT_FEED_URL = "https://rnfverse.github.io/rnfmusic/rss.xml"
     const val RADIO_CLICK = "RADIO_CLICK"
     const val MINIPLAYER_CLICK = "MINIPLAYER_CLICK"
     const val SHARE = "SHARE"
@@ -324,6 +321,31 @@ object ITAG {
             AUDIO_AAC_HIGH -> AUDIO_OPUS_HIGH
             else -> null
         }
+
+    /** HE-AAC ~48 kbps, adaptive audio: the AAC step for "Low" where only AAC can be decoded (iOS). */
+    const val AUDIO_AAC_LOW: Int = 139
+
+    /** AAC-LC ~128 kbps, adaptive audio: the AAC step for "Medium" where only AAC can be decoded (iOS). */
+    const val AUDIO_AAC_MEDIUM: Int = 140
+
+    /**
+     * The AAC rendition of the step an audio itag stands for, for a player that decodes AAC only
+     * (AVFoundation). Not part of [AUDIO]: Android and Desktop never ask for these.
+     */
+    fun aacStepOf(itag: Int): Int =
+        when (itag) {
+            AUDIO_OPUS_LOW, AUDIO_AAC_LOW -> AUDIO_AAC_LOW
+            AUDIO_OPUS_MEDIUM, AUDIO_AAC_MEDIUM -> AUDIO_AAC_MEDIUM
+            else -> AUDIO_AAC_HIGH
+        }
+
+    /** The nominal rate of an AAC step from [aacStepOf], in kbps. */
+    fun aacKbpsOf(itag: Int): Int =
+        when (aacStepOf(itag)) {
+            AUDIO_AAC_LOW -> 48
+            AUDIO_AAC_MEDIUM -> 128
+            else -> 256
+        }
 }
 
 object QUALITY {
@@ -382,8 +404,8 @@ object VIDEO_QUALITY {
 }
 
 object LIMIT_CACHE_SIZE {
-    val items: Array<CharSequence> = arrayOf("100MB", "250MB", "500MB", "1GB", "2GB", "5GB", "8GB", "∞")
-    val data: Array<Int> = arrayOf(100, 250, 500, 1000, 2000, 5000, 8000, -1)
+    val items: Array<CharSequence> = arrayOf("100MB", "250MB", "500MB", "1GB", "2GB", "5GB", "8GB", "16GB", "32GB", "∞")
+    val data: Array<Int> = arrayOf(100, 250, 500, 1000, 2000, 5000, 8000, 16000, 32000, -1)
 
     fun getDataFromItem(item: CharSequence?): Int {
         val index = items.indexOf(item)

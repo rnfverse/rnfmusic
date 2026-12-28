@@ -2,20 +2,26 @@ package com.rnfverse.rnfmusic.ui.component
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,7 +39,17 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import com.rnfverse.domain.manager.DataStoreManager
+import com.rnfverse.rnfmusic.ui.icon.FormatListBulleted
+import com.rnfverse.rnfmusic.ui.icon.GridView
+import com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,8 +68,11 @@ import com.rnfverse.domain.data.type.MonthlyRecapItem
 import com.rnfverse.domain.data.type.PlaylistType
 import com.rnfverse.domain.utils.LocalResource
 import com.rnfverse.logger.Logger
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
 import com.rnfverse.rnfmusic.extension.angledGradientBackground
 import com.rnfverse.rnfmusic.extension.isScrollingUp
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.ui.icon.Add
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
@@ -131,7 +150,33 @@ internal inline fun <reified T> GridLibraryPlaylist(
             }
     }
     val pullToRefreshState = rememberPullToRefreshState()
-    PullToRefreshBox(
+    val dataStoreManager: DataStoreManager = koinInject()
+    val gridScope = rememberCoroutineScope()
+    val isGrid = RnfUiPrefs.libraryGridMode
+    val toggleView: () -> Unit = {
+        val next = !RnfUiPrefs.libraryGridMode
+        RnfUiPrefs.libraryGridMode = next
+        gridScope.launch {
+            dataStoreManager.putString(RnfUiPrefs.LIBRARY_GRID_MODE_KEY, if (next) DataStoreManager.TRUE else DataStoreManager.FALSE)
+        }
+    }
+    val openItem: (PlaylistType) -> Unit = { item ->
+        when (item) {
+            is ChartItem -> navController.navigate(PlaylistDestination(playlistId = item.ytPlaylistId, isYourYouTubePlaylist = false))
+            is LocalPlaylistEntity -> navController.navigate(LocalPlaylistDestination(item.id))
+            is PlaylistsResult -> navController.navigate(PlaylistDestination(item.browseId, isYourYouTubePlaylist = true))
+            is AlbumEntity -> navController.navigate(AlbumDestination(item.browseId))
+            is PlaylistEntity -> navController.navigate(PlaylistDestination(item.id))
+            is PodcastsEntity -> navController.navigate(PodcastDestination(podcastId = item.podcastId))
+            is MonthlyRecapItem ->
+                navController.navigate(
+                    LibraryDynamicPlaylistDestination(
+                        type = LibraryDynamicPlaylistType.MonthlyRecap(year = item.year, month = item.month).toStringParams(),
+                    ),
+                )
+        }
+    }
+    PlatformRefreshBox(
         modifier = Modifier.fillMaxSize(),
         state = pullToRefreshState,
         onRefresh = onReload,
@@ -157,6 +202,107 @@ internal inline fun <reified T> GridLibraryPlaylist(
             // A header counts as content: a tab whose list is empty but whose header is the
             // point of the tab must not fall through to the empty text and hide it.
             if ((data is LocalResource.Success && list.isNotEmpty()) || createNewPlaylist != null || header != null) {
+                val listState = rememberLazyListState()
+                if (!isGrid) {
+                    LazyColumn(
+                        contentPadding = contentPadding,
+                        state = listState,
+                    ) {
+                        if (header != null) {
+                            item { header() }
+                        }
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                RippleIconButton(
+                                    SimpIcons.GridView,
+                                    Modifier.size(36.dp),
+                                    false,
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    onClick = toggleView,
+                                )
+                            }
+                        }
+                        if (createNewPlaylist != null) {
+                            item {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { createNewPlaylist() }
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .angledGradientBackground(colors = listOf(seed, Color.White.copy(alpha = 0.8f)), degrees = 45f),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(SimpIcons.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(stringResource(Res.string.create), style = typo().titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                                }
+                            }
+                        }
+                        lazyItems(list) { item ->
+                            if (item !is PlaylistType) return@lazyItems
+                            val (itemTitle, itemSubtitle, itemThumb) =
+                                when (item) {
+                                    is ChartItem -> Triple(item.name, "", null)
+                                    is LocalPlaylistEntity -> Triple(item.title, "${item.tracks?.size ?: 0} tracks", item.thumbnail)
+                                    is PlaylistsResult -> Triple(item.title, item.author, item.thumbnails.lastOrNull()?.url)
+                                    is AlbumEntity -> Triple(item.title, item.artistName?.joinToString(", ").orEmpty(), item.thumbnails)
+                                    is PlaylistEntity -> Triple(item.title, item.author.orEmpty(), item.thumbnails)
+                                    is PodcastsEntity -> Triple(item.title, item.authorName, item.thumbnail)
+                                    is MonthlyRecapItem -> Triple(item.title, "${item.year}", null)
+                                    else -> Triple("", "", null)
+                                }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openItem(item) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AsyncImage(
+                                    model = itemThumb,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = itemTitle,
+                                        style = typo().titleSmall,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (itemSubtitle.isNotBlank()) {
+                                        Text(
+                                            text = itemSubtitle,
+                                            style = typo().bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item { EndOfPage() }
+                    }
+                    VerticalScrollBar(
+                        scrollState = listState,
+                        modifier = Modifier.padding(top = contentPadding.calculateTopPadding(), bottom = DesktopMiniPlayerClearance),
+                    )
+                } else {
                 LazyVerticalGrid(
                     columns = LibraryGridCells,
                     contentPadding = contentPadding,
@@ -165,6 +311,21 @@ internal inline fun <reified T> GridLibraryPlaylist(
                     if (header != null) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             header()
+                        }
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            RippleIconButton(
+                                SimpIcons.FormatListBulleted,
+                                Modifier.size(36.dp),
+                                false,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                onClick = toggleView,
+                            )
                         }
                     }
                     if (createNewPlaylist != null) {
@@ -215,7 +376,7 @@ internal inline fun <reified T> GridLibraryPlaylist(
                                                 .fillMaxWidth()
                                                 .wrapContentHeight(align = Alignment.CenterVertically)
                                                 .padding(top = 8.dp)
-                                                .basicMarquee(
+                                                .titleMarquee(
                                                     iterations = Int.MAX_VALUE,
                                                     animationMode = MarqueeAnimationMode.Immediately,
                                                 ).focusable(),
@@ -309,6 +470,11 @@ internal inline fun <reified T> GridLibraryPlaylist(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EndOfPage()
                     }
+                }
+                VerticalScrollBar(
+                    scrollState = state,
+                    modifier = Modifier.padding(top = contentPadding.calculateTopPadding(), bottom = DesktopMiniPlayerClearance),
+                )
                 }
             } else if (data is LocalResource.Loading) {
                 CenterLoadingBox(

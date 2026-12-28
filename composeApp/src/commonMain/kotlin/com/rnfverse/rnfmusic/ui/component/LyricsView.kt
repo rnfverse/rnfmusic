@@ -7,6 +7,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,7 +91,6 @@ import com.rnfverse.rnfmusic.viewModel.SharedViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
-import java.text.Bidi
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -104,6 +104,17 @@ private const val TAG = "LyricsView"
 // playhead below is allowed to run ahead of the last real tick, so a stalled tick — paused
 // playback, a wedged player — can never drift further than the granularity we already live with.
 private const val PLAYHEAD_TICK_MS = 50L
+
+/**
+ * True for scripts that need shaping across code points (Devanagari/Hindi, Bengali, Tamil, Telugu,
+ * Thai, Korean, Arabic, Hebrew, combining marks, etc.) — splitting them per Char detaches vowel
+ * signs/matras and renders broken dotted circles (◌).
+ */
+private fun String.needsWholeWordShaping(): Boolean =
+    any { ch ->
+        val code = ch.code
+        code > 0x024F || code in 0x0300..0x036F
+    }
 
 // A rich-synced line followed by a silence at least this long gets a row of dots standing in for
 // the instrumental, the way Apple Music marks one. Rich sync only: it is the one format that knows
@@ -461,7 +472,13 @@ fun LyricsView(
     // though Settings hides the option below Android 12 — a DataStore restored from a backup, or
     // carried to another device, can still hold APPLE_MUSIC on a phone that cannot draw it.
     val lyricsStyle by dataStoreManager.lyricsStyle.collectAsStateWithLifecycle(DataStoreManager.LYRICS_STYLE_CLASSIC)
-    val appleStyle = lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC && isLyricsBlurSupported()
+    val appleStyle =
+        (lyricsStyle == DataStoreManager.LYRICS_STYLE_APPLE_MUSIC || lyricsStyle == DataStoreManager.LYRICS_STYLE_RNF) &&
+            isLyricsBlurSupported()
+    // The RnfMusic style is the Apple-style renderer (focus, blur, one-after-another motion) with the
+    // brand gradient on the sung line; the line component reads this flag.
+    val rnfLyricsLook = lyricsStyle == DataStoreManager.LYRICS_STYLE_RNF && isLyricsBlurSupported()
+    androidx.compose.runtime.SideEffect { com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.lyricsRnf = rnfLyricsLook }
 
     // Read here for the same reason the style is: all four call sites want the user's one choice,
     // so threading it through each of them would be four copies of the same lookup. The stored
@@ -925,7 +942,7 @@ private fun rememberSmoothPlayhead(
         // the interpolation can accumulate error for at most one tick before being corrected.
         var baseNanos = -1L
         while (true) {
-            withFrameNanos { frameNanos ->
+            withInfiniteAnimationFrameNanos { frameNanos ->
                 if (baseNanos < 0L) baseNanos = frameNanos
                 val elapsedMs = (frameNanos - baseNanos) / 1_000_000L
                 playhead.longValue = rawMs + elapsedMs.coerceIn(0L, PLAYHEAD_TICK_MS)
@@ -1078,13 +1095,7 @@ private fun AnimatedWord(
     // Null keeps Classic's DimRichPendingColor untouched.
     pendingColorOverride: Color? = null,
 ) {
-    val wordBidi =
-        remember(word, lineDirection) {
-            val fallback =
-                if (lineDirection == LayoutDirection.Rtl) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT
-            Bidi(word, fallback)
-        }
-    val wordDirection = if (wordBidi.baseIsLeftToRight()) TextDirection.Ltr else TextDirection.Rtl
+    val (wordDirection, wordIsLeftToRight) = rememberWordBidi(word, lineDirection)
     val style =
         typo().headlineLarge.copy(
             fontSize = customFontSize ?: typo().headlineLarge.fontSize,
@@ -1215,8 +1226,8 @@ private fun AnimatedWord(
                 translationY = -eased * EMP_RISE_EM * amount * fontPx
             },
     ) {
-        if (!wordBidi.isLeftToRight) {
-            // Keep Arabic shaping and combining marks intact, including RTL words in an LTR line.
+        if (!wordIsLeftToRight || word.needsWholeWordShaping()) {
+            // Keep Arabic, Indic (Hindi/Devanagari), Thai, CJK, and combining marks shaped as whole words.
             ShapedLyricsWord(
                 word = word,
                 style = style,

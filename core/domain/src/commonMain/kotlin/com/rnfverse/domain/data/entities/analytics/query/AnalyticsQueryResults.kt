@@ -1,6 +1,7 @@
 package com.rnfverse.domain.data.entities.analytics.query
 
 import androidx.room.ColumnInfo
+import com.rnfverse.domain.data.model.genre.SongGenre
 import kotlinx.datetime.LocalDateTime
 
 /**
@@ -19,6 +20,23 @@ data class PlaybackSample(
 )
 
 /**
+ * One play as Smart downloads score it: which song, when, and how much of it was heard.
+ * [timestamp] is a `LocalDateTime` for the same reason as in [PlaybackSample].
+ */
+data class SongPlaySample(
+    @ColumnInfo(name = "videoId") val videoId: String,
+    @ColumnInfo(name = "timestamp") val timestamp: LocalDateTime,
+    @ColumnInfo(name = "durationSecond") val durationSecond: Long,
+    @ColumnInfo(name = "listenedSecond") val listenedSecond: Long,
+)
+
+/** When an artist was first played inside a span. [timestamp] is a `LocalDateTime` as in [PlaybackSample]. */
+data class ArtistFirstPlay(
+    @ColumnInfo(name = "channelId") val channelId: String,
+    @ColumnInfo(name = "timestamp") val timestamp: LocalDateTime,
+)
+
+/**
  * Plays whose album carries a release year, bucketed by decade.
  *
  * Only plays that have an `albumBrowseId` AND an album row with a parseable year can be counted —
@@ -29,4 +47,25 @@ data class PlaybackSample(
 data class DecadeCount(
     @ColumnInfo(name = "decade") val decade: Int,
     @ColumnInfo(name = "playCount") val playCount: Int,
+)
+
+/**
+ * One song played inside a span: its plays and the genres stored on its `song` row.
+ * [hasSong] is false when no `song` row exists, so there is nothing a genre lookup could write to.
+ */
+data class SongPlaysGenres(
+    @ColumnInfo(name = "videoId") val videoId: String,
+    @ColumnInfo(name = "plays") val plays: Int,
+    @ColumnInfo(name = "hasSong") val hasSong: Boolean,
+    @ColumnInfo(name = "genres") val genres: List<SongGenre>?,
+)
+
+/**
+ * Everything played of one artist, on every device. [firstPlayed] is a `LocalDateTime` for the same
+ * reason as in [PlaybackSample]; it is null when the artist was never played.
+ */
+data class ArtistListening(
+    @ColumnInfo(name = "plays") val plays: Int,
+    @ColumnInfo(name = "seconds") val seconds: Long,
+    @ColumnInfo(name = "firstPlayed") val firstPlayed: LocalDateTime?,
 )

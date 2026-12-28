@@ -47,7 +47,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -74,6 +73,7 @@ import com.rnfverse.rnfmusic.extension.smoothScrimBrush
 import com.rnfverse.rnfmusic.extension.toSquareThumbnailUrl
 import com.rnfverse.rnfmusic.ui.icon.ArrowBackIosNew
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
+import com.rnfverse.rnfmusic.ui.theme.scaledSp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.jetbrains.compose.resources.painterResource
@@ -254,8 +254,8 @@ private fun Header(
                     it.result.image.toImageBitmap(),
                 )
             },
-            placeholder = rememberHolderPainter(isVideo = true),
-            error = rememberHolderPainter(isVideo = true),
+            placeholder = rememberHolderPainter(),
+            error = rememberHolderPainter(),
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
             modifier =
@@ -391,7 +391,7 @@ private fun Title(
 
     Text(
         text = title,
-        fontSize = 30.sp, // Reduced from 48.sp — still bold and prominent, fits longer names
+        fontSize = scaledSp(30), // Reduced from 48.sp — still bold and prominent, fits longer names
         fontWeight = FontWeight.Bold,
         color = Color.White,
         maxLines = 1,

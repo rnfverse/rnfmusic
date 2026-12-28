@@ -4,11 +4,19 @@
     <title>RnfMusic</title>
     <link>https://rnfverse.github.io/rnfmusic/</link>
     <description>News and updates from RnfMusic</description>
-          <item>
-      <title>Welcome to RnfMusic</title>
-      <link>https://github.com/rnfverse/rnfmusic</link>
-      <description>Notifications are working.</description>
-      <pubDate>Fri, 16 Oct 2026 04:45:00 +0530</pubDate>
+
+    <!--
+      To send a notification, paste an <item> like this BELOW this comment and push to GitHub.
+      - link must be different for every item (it is what opens when the notification is tapped)
+      - pubDate must be in exactly this format; items older than 48 hours are never shown
+      - each item is shown only once per phone
+
+    <item>
+      <title>RnfMusic 1.0.1 is out</title>
+      <link>https://github.com/rnfverse/rnfmusic/releases/tag/v1.0.1</link>
+      <description>Faster lyrics and a play button on artist pages.</description>
+      <pubDate>Thu, 15 Oct 2026 09:00:00 +0530</pubDate>
     </item>
+    -->
   </channel>
 </rss>

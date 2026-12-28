@@ -2,17 +2,15 @@
 
 package com.rnfverse.rnfmusic.ui.screen.player
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import androidx.compose.animation.Animatable
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -44,17 +41,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -62,6 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.kmpalette.rememberPaletteState
 import com.rnfverse.common.Config.MAIN_PLAYER
+import com.rnfverse.common.MERGING_DATA_TYPE
+import com.rnfverse.domain.extension.isVideo
 import com.rnfverse.domain.manager.DataStoreManager
 import com.rnfverse.domain.mediaservice.handler.MediaPlayerHandler
 import com.rnfverse.logger.Logger
@@ -71,32 +70,41 @@ import com.rnfverse.rnfmusic.extension.GradientAngle
 import com.rnfverse.rnfmusic.extension.GradientOffset
 import com.rnfverse.rnfmusic.extension.KeepScreenOn
 import com.rnfverse.rnfmusic.extension.getColorFromPalette
-import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
-import com.rnfverse.rnfmusic.extension.hsvToColor
+import com.rnfverse.rnfmusic.extension.parseTimestampToMilliseconds
 import com.rnfverse.rnfmusic.extension.rememberIsInPipMode
 import com.rnfverse.rnfmusic.getPlatform
+import com.rnfverse.rnfmusic.ui.component.AddLyricsSheet
 import com.rnfverse.rnfmusic.ui.component.AddToPlaylistModalBottomSheet
+import com.rnfverse.rnfmusic.ui.component.FindLyricsSheet
 import com.rnfverse.rnfmusic.ui.component.FullscreenLyricsContent
 import com.rnfverse.rnfmusic.ui.component.FullscreenLyricsSheet
+import com.rnfverse.rnfmusic.ui.component.CommentsBottomSheet
 import com.rnfverse.rnfmusic.ui.component.InfoPlayerBottomSheet
 import com.rnfverse.domain.data.model.browse.album.Track
+import com.rnfverse.domain.utils.YouTubeLikeStatus
 import com.rnfverse.domain.utils.toSongEntity
 import com.rnfverse.rnfmusic.ui.component.NowPlayingBottomSheet
 import com.rnfverse.rnfmusic.ui.component.QueueBottomSheet
 import com.rnfverse.rnfmusic.ui.component.QueuePosition
 import com.rnfverse.rnfmusic.ui.component.VoteLyricsDialog
+import com.rnfverse.rnfmusic.ui.component.YouTubeDislikeState
 import com.rnfverse.rnfmusic.ui.icon.KeyboardArrowDown
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.login.LoginDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.player.FullscreenDestination
 import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentActions
 import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentAppleMusic
 import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentM3Expressive
+import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentRnf
 import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentSpotify
 import com.rnfverse.rnfmusic.ui.screen.player.content.NowPlayingContentState
 import com.rnfverse.rnfmusic.ui.screen.player.content.PlayerBackdropColor
 import com.rnfverse.rnfmusic.ui.screen.player.content.fullscreenCanvas
+import com.rnfverse.rnfmusic.ui.screen.player.content.rememberCrossfadeCovers
+import com.rnfverse.rnfmusic.ui.screen.player.content.rememberCrossfadeLight
+import com.rnfverse.rnfmusic.ui.screen.player.content.rememberSliderHandover
 import com.rnfverse.rnfmusic.ui.screen.player.content.toAudioQualityLabel
 import com.rnfverse.rnfmusic.viewModel.LyricsProvider
 import com.rnfverse.rnfmusic.viewModel.NowPlayingBottomSheetUIEvent
@@ -141,6 +149,24 @@ fun NowPlayingScreen(
         }
     }
 
+    // 0 while the player is fully open, up to 1 once it has been dragged down about 360 dp. It drives a
+    // slight shrink and rounded corners, so the player closes like a card (Apple Music) instead of a
+    // plain rectangle sliding away.
+    val closeDensity = LocalDensity.current.density
+    var openOffset by remember { mutableFloatStateOf(Float.NaN) }
+    androidx.compose.runtime.LaunchedEffect(sheetState) {
+        snapshotFlow { runCatching { sheetState.requireOffset() }.getOrNull() }.collect { o ->
+            if (o != null && (openOffset.isNaN() || o < openOffset)) openOffset = o
+        }
+    }
+    val closeProgress =
+        remember {
+            derivedStateOf {
+                val o = runCatching { sheetState.requireOffset() }.getOrNull()
+                if (o == null || openOffset.isNaN()) 0f else ((o - openOffset) / (360f * closeDensity)).coerceIn(0f, 1f)
+            }
+        }
+
     ModalBottomSheet(
         modifier =
             Modifier
@@ -153,17 +179,33 @@ fun NowPlayingScreen(
         scrimColor = Color.Black.copy(alpha = .5f),
         sheetState = sheetState,
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        shape = RectangleShape,
+        shape =
+            RoundedCornerShape(
+                topStart = (36f * closeProgress.value).dp,
+                topEnd = (36f * closeProgress.value).dp,
+            ),
     ) {
-        NowPlayingScreenContent(
-            sharedViewModel = sharedViewModel,
-            navController = navController,
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            dismissIcon = SimpIcons.KeyboardArrowDown,
-            onDismiss = {
-                hideSheet()
+        Box(
+            Modifier.graphicsLayer {
+                val p = closeProgress.value
+                val s = 1f - 0.07f * p
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0.5f, 0f)
+                clip = true
+                shape = RoundedCornerShape((36f * p).dp)
             },
-        )
+        ) {
+            NowPlayingScreenContent(
+                sharedViewModel = sharedViewModel,
+                navController = navController,
+                isExpanded = sheetState.currentValue == SheetValue.Expanded,
+                dismissIcon = SimpIcons.KeyboardArrowDown,
+                onDismiss = {
+                    hideSheet()
+                },
+            )
+        }
     }
 }
 
@@ -188,6 +230,8 @@ fun NowPlayingScreenContent(
     // lyric reports what the ear is hearing, and those two are what the offset separates.
     val lyricsOffsetMs by sharedViewModel.getLyricsOffsetMs().collectAsStateWithLifecycle(0)
     val likeStatus by sharedViewModel.likeStatus.collectAsStateWithLifecycle()
+    val isDislikePending by sharedViewModel.isDislikePending.collectAsStateWithLifecycle()
+    val isYouTubeLikePending by sharedViewModel.isYouTubeLikePending.collectAsStateWithLifecycle()
     val castState by sharedViewModel.castState.collectAsStateWithLifecycle()
     // Apple Music style's quality line under the progress bar — see NowPlayingContentState.toAudioQualityLabel.
     val formatState by sharedViewModel.format.collectAsStateWithLifecycle(initialValue = null)
@@ -202,7 +246,7 @@ fun NowPlayingScreenContent(
     // Which Now Playing style renders the content layer (Settings → Now Playing style).
     val nowPlayingStyle by sharedViewModel
         .getNowPlayingStyle()
-        .collectAsStateWithLifecycle(initialValue = DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY)
+        .collectAsStateWithLifecycle(initialValue = DataStoreManager.NOW_PLAYING_STYLE_RNF)
 
     // Artwork Pager state — Spotify-style horizontal swipe between queue tracks.
     // The pager wraps the Canvas + Thumbnail layers. Controller layout below stays fixed.
@@ -214,6 +258,13 @@ fun NowPlayingScreenContent(
     // ⚠️ Use track.videoId (already prefix-stripped at MediaServiceHandlerImpl.kt:386).
     // Do NOT use mediaItem.mediaId — it carries the "Video" prefix for video items.
     val nowPlayingVideoId: String? = nowPlayingState?.track?.videoId
+    // The comments sheet reads the id off the media item instead: track is null whenever the item
+    // was not in the queue list at the moment it started, and comments exist for every track.
+    val commentsVideoId: String? =
+        nowPlayingState
+            ?.mediaItem
+            ?.let { if (it.isVideo()) it.mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO) else it.mediaId }
+            ?.takeIf { it.isNotEmpty() }
     // currentOrderIndex() is a plain getter over the player, NOT Compose state, so it is read
     // inside this remember block — whose keys (the queue, and the track now playing) are exactly
     // the two things that can move the player's position. nowPlayingState is published FROM the
@@ -391,10 +442,21 @@ fun NowPlayingScreenContent(
     // A queue row's ⋯ in the Apple Music style, whose queue is a tab of this screen rather than a
     // sheet: its position and the track that was there. The other styles' queue sheet hosts its own.
     var queueMoreFor by remember { mutableStateOf<Pair<Int, Track>?>(null) }
+    // The song Add lyrics was opened for, as its id, title and artist. Typing a song's lyrics by hand
+    // can outlast the song, and Save must still go to this one; saveable, because a rotation or a
+    // theme change recreates the activity mid-typing.
+    var addLyricsFor by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    // The same for Find other lyrics, with the first artist only: a source searched for all of them finds less.
+    var findLyricsFor by rememberSaveable { mutableStateOf<List<String>?>(null) }
 
     var showInfoBottomSheet by rememberSaveable {
         mutableStateOf(false)
     }
+
+    var showCommentsSheet by rememberSaveable {
+        mutableStateOf(false)
+    }
+    var commentDraft by rememberSaveable { mutableStateOf("") }
 
     var showVoteDialog by rememberSaveable {
         mutableStateOf(false)
@@ -454,10 +516,10 @@ fun NowPlayingScreenContent(
             .distinctUntilChanged()
             .collectLatest {
                 spotShadowColor = it.getColorFromPalette()
-                startColor.animateTo(it.getColorFromPalette())
+                startColor.animateTo(it.getColorFromPalette(), androidx.compose.animation.core.tween(120))
                 // Lands on the same backdrop colour the fade and the area below the gradient
                 // use, so the palette ramp resolves into the surface instead of a black patch.
-                endColor.animateTo(PlayerBackdropColor)
+                endColor.animateTo(PlayerBackdropColor, androidx.compose.animation.core.tween(120))
             }
     }
 
@@ -471,35 +533,30 @@ fun NowPlayingScreenContent(
     var sliderValue by rememberSaveable {
         mutableFloatStateOf(0f)
     }
+    val sliderHandover = rememberSliderHandover()
     LaunchedEffect(key1 = timelineState, key2 = isSliding) {
         if (!isSliding) {
-            sliderValue =
+            val newValue =
                 if (timelineState.total > 0L) {
                     timelineState.current.toFloat() * 100 / timelineState.total.toFloat()
                 } else {
                     0f
                 }
+            sliderHandover.onStep(before = sliderValue / 100f, now = newValue / 100f, crossfading = timelineState.isCrossfading)
+            sliderValue = newValue
         }
     }
 
-    // Crossfade: RGB rainbow color cycling when transitioning between tracks
-    val infiniteTransition = rememberInfiniteTransition(label = "crossfadeRainbow")
-    val rainbowHue by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(1000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "rainbowHue",
-    )
-    val rainbowColor = hsvToColor(rainbowHue, 1f, 1f)
-    val sliderTrackColor by animateColorAsState(
-        targetValue = if (timelineState.isCrossfading) rainbowColor else Color.White,
-        animationSpec = tween(300),
-        label = "sliderCrossfadeColor",
-    )
+    val crossfadeLight = rememberCrossfadeLight { startColor.value }
+    val (outgoingCover, incomingCover) =
+        rememberCrossfadeCovers(crossfading = timelineState.isCrossfading, videoId = commentsVideoId) { offset ->
+            artworkQueue
+                .getOrNull(currentOrderIndex + offset)
+                ?.thumbnails
+                ?.maxByOrNull { it.width * it.height }
+                ?.url
+                ?: screenDataState.thumbnailURL.takeIf { offset == 0 }
+        }
 
     // Show ControlLayout Or Show Artist Badge
     var showHideControlLayout by rememberSaveable {
@@ -613,7 +670,8 @@ fun NowPlayingScreenContent(
             controllerState = controllerState,
             timelineState = timelineState,
             timelineFlow = sharedViewModel.timeline,
-            likeStatus = likeStatus,
+            likeStatus = likeStatus == YouTubeLikeStatus.LIKE,
+            youTubeLikePending = isYouTubeLikePending,
             castState = castState,
             shouldShowVideo = shouldShowVideo,
             isUserLoggedIn = isUserLoggedIn,
@@ -624,8 +682,11 @@ fun NowPlayingScreenContent(
             endColor = endColor,
             spotShadowColor = spotShadowColor,
             gradientOffset = gradientOffset,
-            sliderTrackColor = sliderTrackColor,
+            crossfadeLight = crossfadeLight,
+            outgoingCover = outgoingCover,
+            incomingCover = incomingCover,
             sliderValue = sliderValue,
+            sliderHandover = sliderHandover,
             currentLyricLineIndex = currentLyricLineIndex,
             showControlLayout = showHideControlLayout,
             controlLayoutAlpha = controlLayoutAlpha,
@@ -638,6 +699,7 @@ fun NowPlayingScreenContent(
             audioQualityLabel = formatState.toAudioQualityLabel(),
             lyricsOffsetMs = lyricsOffsetMs.toLong(),
             videoAspectRatio = rememberVideoAspectRatio(MAIN_PLAYER) ?: 16f / 9,
+            videoId = commentsVideoId,
         )
     val actions =
         NowPlayingContentActions(
@@ -647,6 +709,7 @@ fun NowPlayingScreenContent(
             },
             onArtworkBitmap = { sharedViewModel.setBitmap(it) },
             onSliderChange = { newValue ->
+                sliderHandover.stop()
                 isSliding = true
                 sliderValue = newValue
             },
@@ -683,6 +746,14 @@ fun NowPlayingScreenContent(
             onShowQueue = { showQueueBottomSheet = true },
             onShowInfo = { showInfoBottomSheet = true },
             onShowAddToPlaylist = { showAddToPlaylistDirectly = true },
+            onShowComments = {
+                commentDraft = ""
+                showCommentsSheet = true
+            },
+            onWriteComment = { draft ->
+                commentDraft = draft
+                showCommentsSheet = true
+            },
             onShowFullscreenLyrics = { showFullscreenLyrics = true },
             onShowVoteDialog = { showVoteDialog = true },
             onLyricsOffsetChange = { sharedViewModel.setLyricsOffsetMs(it) },
@@ -708,16 +779,9 @@ fun NowPlayingScreenContent(
     if (showFullscreenLyrics) {
         if (getPlatform() == Platform.Desktop) {
             // Desktop's Now Playing is a side panel, not a sheet, so the page opens as a Popup over
-            // the whole window — the custom title bar included. A Popup that stops below the bar
-            // leaves the bar outside it, and a focusable Popup dismisses on any press outside
-            // itself, so a click on the bar used to close the page.
+            // the whole window content.
             val windowSize = LocalWindowInfo.current.containerSize
             val density = LocalDensity.current
-            // DesktopApp makes the window transparent and clips its content to 12dp corners exactly
-            // when it draws the custom title bar (both macOS-only). A Popup is a layer of its own
-            // that clip never reaches, so the page rounds itself. getScreenSizeInfo() subtracts that
-            // same bar, which makes the height difference the one signal commonMain can read.
-            val windowIsRounded = windowSize.height > getScreenSizeInfo().hPX
             val popupPositionProvider =
                 remember {
                     object : PopupPositionProvider {
@@ -759,8 +823,6 @@ fun NowPlayingScreenContent(
                                 .size(
                                     with(density) { windowSize.width.toDp() },
                                     with(density) { windowSize.height.toDp() },
-                                ).then(
-                                    if (windowIsRounded) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier,
                                 ),
                     ) {
                         FullscreenLyricsContent(
@@ -804,7 +866,28 @@ fun NowPlayingScreenContent(
             },
             song = null, // Auto set now playing
             setSleepTimerEnable = true,
-            changeMainLyricsProviderEnable = true,
+            changeLyricsSourcesEnable = true,
+            onFindLyrics =
+                nowPlayingState?.songEntity?.let { song ->
+                    { findLyricsFor = arrayListOf(song.videoId, song.title, song.artistName?.firstOrNull().orEmpty()) }
+                },
+            // Offered only once every provider and the offline cache came back empty for this song.
+            onAddLyrics =
+                nowPlayingState
+                    ?.songEntity
+                    ?.takeIf { screenDataState.lyricsNotFound && screenDataState.lyricsData == null }
+                    ?.let { song ->
+                        { addLyricsFor = arrayListOf(song.videoId, song.title, song.artistName?.joinToString(", ").orEmpty()) }
+                    },
+            onDeleteLyrics = screenDataState.lyricsData?.let { shown -> { sharedViewModel.deleteLyrics(shown) } },
+            youTubeDislike =
+                when {
+                    !isUserLoggedIn -> null
+                    likeStatus == YouTubeLikeStatus.DISLIKE -> YouTubeDislikeState.DISLIKED
+                    isDislikePending -> YouTubeDislikeState.DISLIKING
+                    else -> YouTubeDislikeState.DISLIKE
+                },
+            onYouTubeDislike = { videoId -> sharedViewModel.toggleYouTubeDislike(videoId) },
         )
     }
 
@@ -836,6 +919,59 @@ fun NowPlayingScreenContent(
             onDismiss = {
                 showInfoBottomSheet = false
             },
+            // A genre chip opens that genre's radio and closes Now Playing, like Queue and ⋯ here.
+            onOpenGenreRadio = { id ->
+                showInfoBottomSheet = false
+                navController.navigate(PlaylistDestination(playlistId = id))
+                onDismiss()
+            },
+        )
+    }
+
+    if (showCommentsSheet) {
+        val videoId = commentsVideoId
+        if (videoId == null) {
+            // Nothing is playing: drop the request rather than open it on whatever plays next.
+            LaunchedEffect(Unit) { showCommentsSheet = false }
+        } else {
+            CommentsBottomSheet(
+                videoId = videoId,
+                isLoggedIn = isUserLoggedIn,
+                onTimestamp = { raw ->
+                    // The rule the Info card's description follows: only a time inside the track seeks.
+                    val timestamp = parseTimestampToMilliseconds(raw)
+                    val total = timelineState.total
+                    if (timestamp != 0.0 && timestamp < total) {
+                        sharedViewModel.onUIEvent(UIEvent.UpdateProgress(((timestamp * 100) / total).toFloat()))
+                    }
+                },
+                onLogIn = {
+                    showCommentsSheet = false
+                    onDismiss()
+                    navController.navigate(LoginDestination)
+                },
+                onDismiss = { showCommentsSheet = false },
+                initialDraft = commentDraft,
+            )
+        }
+    }
+
+    addLyricsFor?.let { (videoId, title, artist) ->
+        AddLyricsSheet(
+            songTitle = title,
+            artist = artist,
+            onSave = { lyrics -> sharedViewModel.saveUserLyrics(videoId, lyrics) },
+            onDismiss = { addLyricsFor = null },
+        )
+    }
+
+    findLyricsFor?.let { (videoId, title, artist) ->
+        FindLyricsSheet(
+            videoId = videoId,
+            songTitle = title,
+            artist = artist,
+            sharedViewModel = sharedViewModel,
+            onDismiss = { findLyricsFor = null },
         )
     }
 
@@ -898,6 +1034,12 @@ fun NowPlayingScreenContent(
     }
 
     when (nowPlayingStyle) {
+        DataStoreManager.NOW_PLAYING_STYLE_RNF ->
+            NowPlayingContentRnf(
+                state = state,
+                actions = actions,
+            )
+
         DataStoreManager.NOW_PLAYING_STYLE_M3_EXPRESSIVE ->
             NowPlayingContentM3Expressive(
                 state = state,

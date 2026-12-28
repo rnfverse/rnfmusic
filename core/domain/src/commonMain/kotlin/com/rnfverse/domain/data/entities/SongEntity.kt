@@ -3,6 +3,7 @@ package com.rnfverse.domain.data.entities
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.rnfverse.domain.data.entities.DownloadState.STATE_NOT_DOWNLOADED
+import com.rnfverse.domain.data.model.genre.SongGenre
 import com.rnfverse.domain.data.type.RecentlyType
 import com.rnfverse.domain.extension.now
 import kotlinx.datetime.LocalDateTime
@@ -22,6 +23,11 @@ data class SongEntity(
     val thumbnails: String? = null,
     val title: String,
     val videoType: String,
+    /**
+     * Read by nothing that decides anything; the mappers only copy it. Smart downloads use it as
+     * their marker: a downloaded song holding [SMART_DOWNLOAD] was fetched automatically and may be
+     * removed again, and one without it was downloaded by the user.
+     */
     val category: String?,
     val resultType: String?,
     val liked: Boolean = false,
@@ -32,6 +38,16 @@ data class SongEntity(
     val inLibrary: LocalDateTime = now(),
     val canvasUrl: String? = null,
     val canvasThumbUrl: String? = null,
+    /**
+     * YouTube Music's genre chips for this song (database 34). Null: never asked. Empty: asked, and
+     * YouTube tags none. Written only by `SongGenreFetcher`; kept last so no constructor call moves.
+     */
+    val genres: List<SongGenre>? = null,
 ) : RecentlyType {
     override fun objectType(): RecentlyType.Type = RecentlyType.Type.SONG
+
+    companion object {
+        /** [category] of a song Smart downloads fetched on their own. */
+        const val SMART_DOWNLOAD = "SMART_DOWNLOAD"
+    }
 }

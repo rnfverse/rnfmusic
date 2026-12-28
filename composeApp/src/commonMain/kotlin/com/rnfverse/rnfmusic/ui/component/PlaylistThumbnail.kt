@@ -1,5 +1,11 @@
 package com.rnfverse.rnfmusic.ui.component
 
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import com.rnfverse.rnfmusic.ui.icon.MusicNote
+import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -34,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.rnfverse.logger.Logger
 import org.jetbrains.compose.resources.painterResource
 import rnfmusic.composeapp.generated.resources.Res
-import rnfmusic.composeapp.generated.resources.monochrome
 import kotlin.math.abs
 
 @Composable
@@ -45,12 +50,15 @@ fun PlaylistThumbnail(
     val gradientColors = generateGradientFromTitle(title)
     Box(
         modifier = modifier
-            .background(
-                brush = Brush.linearGradient(
-                    colors = gradientColors
-                )
-            )
+            .background(brush = Brush.linearGradient(colors = gradientColors))
+            .background(brush = Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent), center = Offset.Zero))
     ) {
+        Icon(
+            imageVector = SimpIcons.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.align(Alignment.Center).fillMaxSize(0.42f),
+        )
 
         // Title in bottom right
         Text(
@@ -65,20 +73,18 @@ fun PlaylistThumbnail(
     }
 }
 
-// Generate deterministic gradient colors from title
-private fun generateGradientFromTitle(title: String): List<Color> {
-    val hash = title.hashCode()
+// Soft two-tone pairs for playlists with no picture; the title picks one, so it never changes.
+private val COVER_GRADIENTS =
+    listOf(
+        listOf(Color(0xFFFF6A88), Color(0xFFD6246E)),
+        listOf(Color(0xFFA18CFF), Color(0xFF5B3FD6)),
+        listOf(Color(0xFF5EC8F8), Color(0xFF2563C9)),
+        listOf(Color(0xFF5FE0B7), Color(0xFF12877F)),
+        listOf(Color(0xFFFFB45C), Color(0xFFE0533D)),
+        listOf(Color(0xFFF58BD8), Color(0xFF8B2FB8)),
+    )
 
-    // Extract RGB components from hash
-    val hue1 = ((hash and 0xFF) / 255f) * 360f
-    val hue2 = (((hash shr 8) and 0xFF) / 255f) * 360f
-
-    // Convert HSV to RGB for vibrant colors
-    val color1 = hsvToColor(hue1, 0.7f, 0.9f)
-    val color2 = hsvToColor(hue2, 0.7f, 0.85f)
-
-    return listOf(color1, color2)
-}
+internal fun generateGradientFromTitle(title: String): List<Color> = COVER_GRADIENTS[title.hashCode().mod(COVER_GRADIENTS.size)]
 
 /**
  * Deterministic placeholder gradient colors for a playlist title — matches the
@@ -86,30 +92,6 @@ private fun generateGradientFromTitle(title: String): List<Color> {
  * its background to match a local playlist that has no real artwork.
  */
 fun playlistTitleGradient(title: String): List<Color> = generateGradientFromTitle(title)
-
-// HSV to RGB conversion
-private fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
-    val h = hue / 60f
-    val c = value * saturation
-    val x = c * (1 - abs((h % 2) - 1))
-    val m = value - c
-
-    val (r, g, b) = when (h.toInt()) {
-        0 -> Triple(c, x, 0f)
-        1 -> Triple(x, c, 0f)
-        2 -> Triple(0f, c, x)
-        3 -> Triple(0f, x, c)
-        4 -> Triple(x, 0f, c)
-        else -> Triple(c, 0f, x)
-    }
-
-    return Color(
-        red = (r + m),
-        green = (g + m),
-        blue = (b + m),
-        alpha = 1f
-    )
-}
 
 private class PlaylistThumbnailPainter(
     private val size: Size,
@@ -142,22 +124,10 @@ private class PlaylistThumbnailPainter(
         ))
         Logger.d("PlaylistThumbnailPainter", "Drawing icon $title")
         Logger.d("PlaylistThumbnailPainter", "Colors: ${colors.map { it.toArgb() }}")
-        val centerX = size.width * 0.9f
-        val centerY = size.height * 0.1f
-        val circleRadius = size.width * 0.1f / 2
-
-        drawCircle(
-            center = Offset(centerX, centerY),
-            color = Color.White,
-            radius = circleRadius
-        )
-
-        translate(
-            left = centerX - size.width * 0.15f / 2,
-            top = centerY - size.height * 0.15f / 2,
-        ) {
+        val side = minOf(size.width, size.height) * 0.42f
+        translate(left = (size.width - side) / 2f, top = (size.height - side) / 2f) {
             with(iconPainter) {
-                draw(size * 0.15f, alpha = 0.2f)
+                draw(Size(side, side), alpha = 0.92f, colorFilter = ColorFilter.tint(Color.White))
             }
         }
     }
@@ -213,7 +183,7 @@ fun painterPlaylistThumbnail(
                     ),
             )
         }
-    val painterRes = painterResource(Res.drawable.monochrome)
+    val painterRes = rememberVectorPainter(SimpIcons.MusicNote)
     return PlaylistThumbnailPainter(
         size = Size(
             width = with(density) { sizeDp.first.toPx() },

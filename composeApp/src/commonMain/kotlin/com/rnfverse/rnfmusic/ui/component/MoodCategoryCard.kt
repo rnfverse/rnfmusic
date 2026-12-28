@@ -20,9 +20,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.rnfverse.rnfmusic.extension.angledGradientBackground
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.typo
 import org.jetbrains.compose.resources.painterResource
 import rnfmusic.composeapp.generated.resources.Res
@@ -43,6 +45,7 @@ fun MoodCategoryCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val badge = painterResource(Res.drawable.monochrome)
     Box(
         modifier =
             modifier
@@ -52,7 +55,21 @@ fun MoodCategoryCard(
                 .angledGradientBackground(
                     colors = playlistTitleGradient(title),
                     degrees = 45f,
-                ).clickable(onClick = onClick),
+                                ).drawBehind {
+                    // Faint RnfMusic logo in the corner (no white dot behind it).
+                    val radius = size.height * 0.09f
+                    val centerX = size.width - radius * 2f
+                    val centerY = radius * 2f
+                    val badgeSize = size.copy(width = radius * 2.2f, height = radius * 2.2f)
+                    translate(
+                        left = centerX - badgeSize.width / 2f,
+                        top = centerY - badgeSize.height / 2f,
+                    ) {
+                        with(badge) {
+                            draw(badgeSize, alpha = 0.6f)
+                        }
+                    }
+                }.clickable(onClick = onClick),
     ) {
         if (artworkUrl != null) {
             AsyncImage(
@@ -68,7 +85,7 @@ fun MoodCategoryCard(
                         .offset(x = 8.dp, y = 12.dp)
                         .size(64.dp)
                         .rotate(25f)
-                        .clip(RoundedCornerShape(2.dp)),
+                        .clip(ArtworkShape),
             )
         }
         Text(

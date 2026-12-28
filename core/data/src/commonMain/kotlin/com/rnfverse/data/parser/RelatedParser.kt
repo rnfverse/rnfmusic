@@ -3,6 +3,7 @@ package com.rnfverse.data.parser
 import com.rnfverse.domain.data.model.browse.album.Track
 import com.rnfverse.domain.data.model.searchResult.songs.Album
 import com.rnfverse.domain.data.model.searchResult.songs.Artist
+import com.rnfverse.domain.utils.LIVE_RESULT_TYPE
 import com.rnfverse.kotlinytmusicscraper.models.PlaylistPanelRenderer
 import com.rnfverse.kotlinytmusicscraper.utils.parseTime
 
@@ -94,7 +95,7 @@ internal fun parseRelated(data: List<PlaylistPanelRenderer.Content>?): ArrayList
                     videoType = musicVideoType,
                     category = "MUSIC",
                     feedbackTokens = null,
-                    resultType = null,
+                    resultType = if (track.playlistPanelVideoRenderer?.isLive == true) LIVE_RESULT_TYPE else null,
                     year = null,
                 ),
             )

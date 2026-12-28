@@ -8,6 +8,7 @@ import com.rnfverse.domain.data.model.autoeq.AutoEqCurve
 import com.rnfverse.domain.repository.AutoEqRepository
 import com.rnfverse.logger.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import org.rnfmusic.autoeq.AutoEq
 import org.rnfmusic.autoeq.AutoEqIndexResult

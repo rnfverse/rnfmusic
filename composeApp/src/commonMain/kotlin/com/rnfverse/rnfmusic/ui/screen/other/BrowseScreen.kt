@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.screen.other
 
+import com.rnfverse.ktorext.getEngine
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -9,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,10 +58,13 @@ import com.rnfverse.domain.data.model.home.Content
 import com.rnfverse.domain.utils.toSongEntity
 import com.rnfverse.domain.utils.toTrack
 import com.rnfverse.rnfmusic.Platform
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
 import com.rnfverse.rnfmusic.extension.angledGradientBackground
 import com.rnfverse.rnfmusic.extension.artworkScrimBrush
 import com.rnfverse.rnfmusic.extension.barBlurStyle
 import com.rnfverse.rnfmusic.extension.rgbFactor
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.AmbientGlowHeight
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
@@ -83,7 +86,6 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -137,7 +139,7 @@ fun BrowseScreen(
         }
     var topHeaderColor by remember { mutableStateOf(backgroundColor) }
     val animatedColor by animateColorAsState(topHeaderColor, tween(500))
-    val httpClient = remember { HttpClient(CIO) }
+    val httpClient = remember { HttpClient(getEngine()) }
     val networkLoader = rememberNetworkLoader(httpClient)
     val dominantColorState =
         rememberDominantColorState(
@@ -267,6 +269,10 @@ fun BrowseScreen(
                                     EndOfPage()
                                 }
                             }
+                            VerticalScrollBar(
+                                scrollState = listState,
+                                modifier = Modifier.padding(top = innerPadding.calculateTopPadding() + 64.dp, bottom = DesktopMiniPlayerClearance),
+                            )
                         }
                     }
 
@@ -315,7 +321,7 @@ fun BrowseScreen(
                                     .fillMaxWidth()
                                     .wrapContentHeight(
                                         align = Alignment.CenterVertically,
-                                    ).basicMarquee(
+                                    ).titleMarquee(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
                                     ).focusable(),

@@ -1,8 +1,8 @@
 package com.rnfverse.rnfmusic.ui.screen.other
 
+import rnfmusic.composeapp.generated.resources.rnf_logo
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -40,14 +40,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.rnfverse.domain.extension.now
 import com.rnfverse.rnfmusic.expect.openUrl
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.ui.component.RippleIconButton
 import com.rnfverse.rnfmusic.ui.icon.ArrowBackIosNew
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
+import com.rnfverse.rnfmusic.ui.theme.scaledSp
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.utils.VersionManager
 import com.mikepenz.markdown.m3.Markdown
@@ -67,13 +70,14 @@ fun CreditScreen(
     navController: NavController,
 ) {
     val hazeState = rememberHazeState()
+    val scrollState = rememberScrollState()
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(top = 64.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .hazeSource(state = hazeState),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -81,12 +85,9 @@ fun CreditScreen(
 
         // App icon
         Image(
-            painter = painterResource(Res.drawable.app_icon),
-            contentDescription = "App Icon",
-            modifier =
-                Modifier
-                    .size(150.dp)
-                    .clip(CircleShape),
+            painter = painterResource(Res.drawable.rnf_logo),
+            contentDescription = null,
+            modifier = Modifier.size(120.dp),
         )
 
         Spacer(modifier = Modifier.height(30.dp))
@@ -95,14 +96,14 @@ fun CreditScreen(
         Text(
             text = stringResource(Res.string.app_name),
             style = typo().titleLarge,
-            fontSize = 22.sp,
+            fontSize = scaledSp(22),
         )
 
         // Version
         Text(
             text = stringResource(Res.string.version_format, VersionManager.getVersionName()),
             style = typo().bodySmall,
-            fontSize = 13.sp,
+            fontSize = scaledSp(13),
         )
 
         // Developer - clickable, opens dev blog
@@ -112,7 +113,7 @@ fun CreditScreen(
             textDecoration = TextDecoration.Underline,
             modifier =
                 Modifier.clickable {
-                    openUrl("https://rnfverse.dev")
+                    openUrl("https://github.com/rnfverse")
                 },
         )
 
@@ -131,6 +132,70 @@ fun CreditScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            // Website button
+            TextButton(
+                onClick = {
+                    openUrl("https://rnfmusic.org")
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.Start)
+                        .padding(horizontal = 25.dp)
+                        .defaultMinSize(minHeight = 1.dp, minWidth = 1.dp),
+            ) {
+                Text(text = stringResource(Res.string.website))
+            }
+
+            // Developer blog button
+            TextButton(
+                onClick = {
+                    openUrl("https://www.rnfmusic.org/blogs")
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.Start)
+                        .padding(horizontal = 25.dp)
+                        .defaultMinSize(minHeight = 1.dp, minWidth = 1.dp),
+            ) {
+                Column {
+                    Text(text = stringResource(Res.string.developer_blog))
+                    Text(
+                        text = stringResource(Res.string.developer_blog_tagline),
+                        style = typo().bodySmall,
+                    )
+                }
+            }
+
+            // GitHub button
+            TextButton(
+                onClick = {
+                    openUrl("https://github.com/rnfverse/rnfmusic")
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.Start)
+                        .padding(horizontal = 25.dp)
+                        .defaultMinSize(minHeight = 1.dp, minWidth = 1.dp),
+            ) {
+                Text(text = stringResource(Res.string.github))
+            }
+
+            // Issue tracker button
+            TextButton(
+                onClick = {
+                    openUrl("https://github.com/rnfverse/rnfmusic/issues")
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.Start)
+                        .padding(horizontal = 25.dp)
+                        .defaultMinSize(minHeight = 1.dp, minWidth = 1.dp),
+            ) {
+                Text(text = stringResource(Res.string.issue_tracker))
+            }
+
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -172,6 +237,10 @@ fun CreditScreen(
         // Bottom spacing
         Spacer(modifier = Modifier.height(200.dp))
     }
+    VerticalScrollBar(
+        scrollState = scrollState,
+        modifier = Modifier.padding(top = paddingValues.calculateTopPadding() + 64.dp, bottom = DesktopMiniPlayerClearance),
+    )
     TopAppBar(
         modifier =
             Modifier
@@ -186,7 +255,7 @@ fun CreditScreen(
                         .fillMaxWidth()
                         .wrapContentHeight(
                             align = Alignment.CenterVertically,
-                        ).basicMarquee(
+                        ).titleMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
                         ).focusable(),

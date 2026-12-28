@@ -11,6 +11,7 @@
  */
 package com.my.kizzy.remote
 
+import com.rnfverse.ktorext.getEngine
 import com.rnfverse.ktorext.curl.CurlLogger
 import com.rnfverse.logger.Logger
 import io.ktor.client.HttpClient
@@ -32,7 +33,7 @@ import kotlinx.serialization.json.Json
  * Modified by Zion Huang
  */
 class ApiService {
-    private val client = HttpClient {
+    private val client = HttpClient(getEngine()) {
         install(ContentNegotiation) {
             json(Json {
                 ignoreUnknownKeys = true

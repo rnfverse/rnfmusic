@@ -1,5 +1,9 @@
 package com.rnfverse.rnfmusic
 
+import com.rnfverse.rnfmusic.ui.navigation.destination.login.LoginDestination
+import kotlinx.coroutines.delay
+import com.rnfverse.rnfmusic.ui.component.NightModeSheet
+import com.rnfverse.rnfmusic.ui.component.NightMoodPanel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -49,12 +53,14 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -70,12 +76,16 @@ import com.rnfverse.logger.Logger
 import com.rnfverse.rnfmusic.expect.Orientation
 import com.rnfverse.rnfmusic.expect.currentOrientation
 import com.rnfverse.rnfmusic.expect.openUrl
+import com.rnfverse.rnfmusic.expect.ui.LocalAppWindowHeight
 import com.rnfverse.rnfmusic.expect.ui.layerBackdrop
+import com.rnfverse.rnfmusic.expect.ui.LocalAppBackdrop
 import com.rnfverse.rnfmusic.expect.ui.rememberBackdrop
 import com.rnfverse.rnfmusic.extension.copy
 import com.rnfverse.rnfmusic.ui.component.AppBottomNavigationBar
 import com.rnfverse.rnfmusic.ui.component.AppNavigationRail
+import com.rnfverse.rnfmusic.ui.component.DesktopSidebar
 import com.rnfverse.rnfmusic.ui.component.LiquidGlassAppBottomNavigationBar
+import com.rnfverse.rnfmusic.ui.component.LiquidGlassLook
 import com.rnfverse.rnfmusic.ui.component.LocalAppDialogOpen
 import com.rnfverse.rnfmusic.ui.component.LocalNowPlayingOpen
 import com.rnfverse.rnfmusic.ui.component.LocalUserStarted
@@ -83,15 +93,22 @@ import com.rnfverse.rnfmusic.ui.icon.ArrowForwardIos
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.HomeDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.NotificationDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.WrappedDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.MixForYouDestination
+import com.rnfverse.rnfmusic.viewModel.DockCustomizeViewModel
+import com.rnfverse.rnfmusic.viewModel.OnboardingViewModel
+import com.rnfverse.rnfmusic.ui.screen.onboarding.OnboardingFlow
+import com.rnfverse.rnfmusic.ui.component.RnfDock
+import org.koin.compose.viewmodel.koinViewModel
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.player.FullscreenDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.search.SearchDestination
 import com.rnfverse.rnfmusic.ui.navigation.graph.AppNavigationGraph
 import com.rnfverse.rnfmusic.ui.screen.MiniPlayer
 import com.rnfverse.rnfmusic.ui.screen.other.UnofficialBuildScreen
@@ -99,20 +116,29 @@ import com.rnfverse.rnfmusic.ui.screen.player.NowPlayingScreen
 import com.rnfverse.rnfmusic.ui.screen.player.NowPlayingScreenContent
 import com.rnfverse.rnfmusic.ui.theme.AppTheme
 import com.rnfverse.rnfmusic.ui.theme.ForceDarkContent
+import com.rnfverse.rnfmusic.ui.theme.TextSize
 import com.rnfverse.rnfmusic.ui.theme.desktopPanelDark
 import com.rnfverse.rnfmusic.ui.theme.desktopWindowDark
 import com.rnfverse.rnfmusic.ui.theme.desktopWindowLight
 import com.rnfverse.rnfmusic.ui.theme.fontFamily
 import com.rnfverse.rnfmusic.ui.theme.parseThemeColorHex
+import com.rnfverse.rnfmusic.ui.theme.scaledSp
 import com.rnfverse.rnfmusic.ui.theme.typo
+import com.rnfverse.rnfmusic.utils.LISTEN_TOGETHER_APP_PATH
 import com.rnfverse.rnfmusic.utils.VersionManager
+import com.rnfverse.rnfmusic.utils.usageScreenName
+import com.rnfverse.domain.utils.Telemetry
+import androidx.navigation.toRoute
 import com.rnfverse.rnfmusic.utils.isAppLinkAvailable
 import com.rnfverse.rnfmusic.utils.libraryTabOf
+import com.rnfverse.rnfmusic.utils.normalizedRoomCode
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
+import kotlinx.coroutines.flow.firstOrNull
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
@@ -147,6 +173,10 @@ fun App(
     showDesktopNotificationPermissionDialog: Boolean = false,
     onDismissDesktopNotificationPermissionDialog: (doNotShowAgain: Boolean) -> Unit = {},
     onOpenDesktopNotificationSettings: (doNotShowAgain: Boolean) -> Unit = {},
+    // The gap above the Desktop panels. macOS passes 0 while its system title bar shows: the bar
+    // already leaves room above the panels, and 8dp more under it put twice the space below the
+    // title as above it.
+    desktopPanelTop: Dp = 8.dp,
 ) {
     val windowSize = currentWindowAdaptiveInfo().windowSizeClass
     val navController = rememberNavController()
@@ -159,6 +189,69 @@ fun App(
     val showNotificationPermissionDialog by viewModel.showNotificationPermissionDialog.collectAsStateWithLifecycle()
 
     val isLiquidGlassEnabled by viewModel.getEnableLiquidGlass().collectAsStateWithLifecycle(DataStoreManager.FALSE)
+    val titleMarquee by viewModel.getTitleMarquee().collectAsStateWithLifecycle(true)
+    val liquidGlassTint by viewModel.getLiquidGlassTint().collectAsStateWithLifecycle(LiquidGlassLook.DEFAULT)
+    // Keyed on the stored value only: the Settings slider writes LiquidGlassLook live while dragged,
+    // and an App recomposition meanwhile must not snap it back to what is stored.
+    LaunchedEffect(liquidGlassTint) { LiquidGlassLook.tint = liquidGlassTint }
+    val appDataStore: DataStoreManager = koinInject()
+    val savedNavRound by appDataStore.getString(com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.NAV_BAR_ROUNDNESS_KEY).collectAsStateWithLifecycle(null)
+    val savedMiniRound by appDataStore.getString(com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.MINI_PLAYER_ROUNDNESS_KEY).collectAsStateWithLifecycle(null)
+    val savedLibraryGrid by appDataStore.getString(com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.LIBRARY_GRID_MODE_KEY).collectAsStateWithLifecycle(null)
+    val savedDynamicLibrary by appDataStore.getString(com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.DYNAMIC_LIBRARY_KEY).collectAsStateWithLifecycle(null)
+    LaunchedEffect(savedNavRound) {
+        savedNavRound?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {
+            com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.navBarRoundness = it.coerceIn(0f, 1f)
+        }
+    }
+    LaunchedEffect(savedMiniRound) {
+        savedMiniRound?.toFloatOrNull()?.takeIf { it.isFinite() }?.let {
+            com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.miniPlayerRoundness = it.coerceIn(0f, 1f)
+        }
+    }
+    LaunchedEffect(savedLibraryGrid) {
+        savedLibraryGrid?.let {
+            com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.libraryGridMode = it != DataStoreManager.FALSE
+        }
+    }
+    LaunchedEffect(savedDynamicLibrary) {
+        savedDynamicLibrary?.let {
+            com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.dynamicLibrary = it != DataStoreManager.FALSE
+        }
+    }
+    // Automatically restore cloud library, settings, and profile the instant a user signs in to RnfMusic.
+    val cloudLibrary: com.rnfverse.domain.repository.CloudLibraryRepository = koinInject()
+    val signedInRnfUser by com.rnfverse.rnfmusic.auth.AuthBridge.user.collectAsStateWithLifecycle()
+    LaunchedEffect(signedInRnfUser?.email, signedInRnfUser?.photoUrl, signedInRnfUser?.name) {
+        val currentUser = signedInRnfUser
+        com.rnfverse.rnfmusic.auth.AccountVaultBridge.controller?.syncActiveUser(currentUser)
+        if (currentUser == null) return@LaunchedEffect
+        // Auto-fill name & profile picture from Google (or Firebase profile) when this account slot is still blank.
+        val existingName = appDataStore.getString("profile_name").firstOrNull().orEmpty()
+        if (existingName.isBlank() && currentUser.name.isNotBlank()) {
+            appDataStore.putString("profile_name", currentUser.name)
+            com.rnfverse.rnfmusic.auth.AccountVaultBridge.controller?.updateActiveProfile(name = currentUser.name)
+        }
+        val existingPhoto = appDataStore.getString("profile_photo").firstOrNull().orEmpty()
+        if (existingPhoto.isBlank() && currentUser.photoUrl.isNotBlank()) {
+            appDataStore.putString("profile_photo", currentUser.photoUrl)
+            com.rnfverse.rnfmusic.auth.AccountVaultBridge.controller?.updateActiveProfile(photoPath = currentUser.photoUrl)
+        }
+        val store = com.rnfverse.rnfmusic.auth.CloudBridge.store ?: return@LaunchedEffect
+        val uid = store.userId() ?: return@LaunchedEffect
+        runCatching {
+            store.read("users/$uid/data/library")?.let { saved ->
+                cloudLibrary.mergeLibrary(saved, restoreSettings = true)
+            }
+        }
+        runCatching {
+            store.read("users/$uid/data/profile_photo")?.takeIf { it.isNotBlank() }?.let { base64 ->
+                com.rnfverse.rnfmusic.auth.CloudBridge.importProfilePhoto?.invoke(base64)
+            }
+        }
+    }
+    val systemFont by viewModel.getSystemFont().collectAsStateWithLifecycle(false)
+    val textSize by viewModel.getTextSize().collectAsStateWithLifecycle(TextSize.DEFAULT)
     // Analytics only makes sense with local tracking on, so its tab follows that setting.
     val isLocalTrackingEnabled by viewModel.getLocalTrackingEnabled().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val showAnalyticsTab = isLocalTrackingEnabled == TRUE
@@ -166,10 +259,37 @@ fun App(
     // same condition that used to hide the chip inside Library.
     val isYouTubeLoggedIn by viewModel.getYouTubeLoggedIn().collectAsStateWithLifecycle(DataStoreManager.FALSE)
     val showMixForYouTab = isYouTubeLoggedIn == TRUE
+    // Which tabs the dock shows, from Settings -> Customize bottom dock.
+    val dockViewModel: DockCustomizeViewModel = koinViewModel()
+    val dockTabKeys by dockViewModel.tabs.collectAsStateWithLifecycle()
+    androidx.compose.runtime.SideEffect { RnfDock.order = dockTabKeys }
+    // First run flag; the onboarding itself is shown inside AppTheme below.
+    val onboardingViewModel: OnboardingViewModel = koinViewModel()
+    val onboardingDone by onboardingViewModel.done.collectAsStateWithLifecycle()
 
     val themeMode by viewModel.getThemeMode().collectAsStateWithLifecycle(DataStoreManager.THEME_MODE_DARK)
     val themeColorSource by viewModel.getThemeColorSource().collectAsStateWithLifecycle(DataStoreManager.THEME_COLOR_DEFAULT)
     val customThemeColorHex by viewModel.getCustomThemeColor().collectAsStateWithLifecycle(DataStoreManager.DEFAULT_THEME_COLOR_HEX)
+    // Debounced immediate cloud sync whenever user-synced preferences change while signed in.
+    LaunchedEffect(
+        signedInRnfUser?.email,
+        savedNavRound,
+        savedMiniRound,
+        savedLibraryGrid,
+        savedDynamicLibrary,
+        themeMode,
+        themeColorSource,
+        customThemeColorHex,
+        isLiquidGlassEnabled,
+        liquidGlassTint,
+        titleMarquee,
+        systemFont,
+        textSize,
+    ) {
+        if (signedInRnfUser == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(2_000)
+        com.rnfverse.rnfmusic.auth.CloudBridge.requestImmediateSync?.invoke()
+    }
     val isOfficialBuild by viewModel.isOfficialBuild.collectAsStateWithLifecycle()
     // MiniPlayer visibility: derived, never stored.
     //
@@ -229,6 +349,10 @@ fun App(
         val data = intent.data
         Logger.d("MainActivity", "onCreate: $data")
         if (data != null) {
+            // A link that launched the app can get here before NavHost, composed further down, has
+            // set its graph, and navigating then throws. Wait here, before any setIntent(null):
+            // clearing the intent changes this effect's key and would cancel the wait.
+            navController.currentBackStackEntryFlow.first()
             if (data.scheme == "rnfmusic" && data.host == "notification") {
                 viewModel.setIntent(null)
                 navController.navigate(
@@ -246,6 +370,13 @@ fun App(
                 // of it. The token is handed straight to the shared view model, and the screen
                 // closes itself when it sees a session key appear.
                 token?.let { viewModel.completeLastfmLogin(it) }
+            } else if (data.scheme == "rnfmusic" && data.host == "discord-auth") {
+                // Discord sends the user back here after they approve RnfMusic (Full builds):
+                // rnfmusic://discord-auth?code=…&state=…. No navigation, as with Last.fm: the login
+                // screen is already open and closes itself once the login is stored.
+                Logger.d("MainActivity", "Discord callback, code present: ${!data.getQueryParameter("code").isNullOrEmpty()}")
+                viewModel.setIntent(null)
+                viewModel.completeDiscordLogin(data.toString())
             } else if (data.host == "rnfmusic.org" || data.scheme == "rnfmusic") {
                 // https://rnfmusic.org/app/watch?v=VIDEO_ID
                 // https://rnfmusic.org/app/playlist?list=PLAYLIST_ID
@@ -356,6 +487,26 @@ fun App(
                         }
                     }
 
+                    // rnfmusic://listen-together?code=ROOMCODE — a room's QR code, read by the phone's
+                    // camera app. It only fills in the form: joining a room stays the user's tap.
+                    LISTEN_TOGETHER_APP_PATH -> {
+                        // RnfMusic: Listen Together is not offered, so its invite links open nothing.
+                        viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                    }
+
+                    // rnfmusic://recognize — the Quick Settings tile (Android only): Search with the
+                    // song recognition sheet open.
+                    "recognize" -> {
+                        if (isAppLinkAvailable(appPath, null, localTrackingOn, youTubeLoggedIn)) {
+                            viewModel.requestSongRecognition(true)
+                            // Single top: already on Search, that screen opens the sheet. A second
+                            // copy would race the one leaving for the request.
+                            navController.navigate(SearchDestination) { launchSingleTop = true }
+                        } else {
+                            viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
+                        }
+                    }
+
                     else -> {
                         viewModel.makeToast(getString(Res.string.this_link_is_not_supported))
                     }
@@ -436,6 +587,15 @@ fun App(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     LaunchedEffect(navBackStackEntry) {
         Logger.d("MainActivity", "Current destination: ${navBackStackEntry?.destination?.route}")
+        navBackStackEntry?.let { entry ->
+            val libraryList =
+                if (entry.destination.hasRoute(LibraryDynamicPlaylistDestination::class)) {
+                    entry.toRoute<LibraryDynamicPlaylistDestination>().type
+                } else {
+                    null
+                }
+            usageScreenName(entry.destination.route, libraryList)?.let { Telemetry.event("screen", "screen" to it) }
+        }
         if (navBackStackEntry?.destination?.route?.contains("FullscreenDestination") == true) {
             isShowNowPlaylistScreen = false
         }
@@ -492,16 +652,39 @@ fun App(
         customThemeColor = parseThemeColorHex(customThemeColorHex),
         // Desktop is unconditionally true — the liquid-glass setting row is Android-only, and the
         // Desktop capsule player is glass by design. Same rule as MiniPlayer's useGlassSurface.
-        liquidGlassEnabled = isLiquidGlassEnabled == TRUE || getPlatform() == Platform.Desktop,
+        liquidGlassEnabled = isLiquidGlassEnabled == TRUE,
+        titleMarquee = titleMarquee,
+        systemFont = systemFont,
+        textSize = textSize,
     ) {
         if (!isOfficialBuild) {
             UnofficialBuildScreen()
             return@AppTheme
         }
-        // Backdrop base must match the theme: white page → white glass, dark/AMOLED → black glass.
+        var openYouTubeLogin by remember { mutableStateOf(false) }
+        val openLoginFlow by com.rnfverse.rnfmusic.auth.AuthBridge.openOnboardingAtLogin.collectAsStateWithLifecycle()
+        // First run (or Guest "Log in" from Profile): onboarding takes the whole window until done.
+        if (onboardingDone == false || openLoginFlow) {
+            OnboardingFlow(
+                startAtSignIn = openLoginFlow,
+                onFinished = { connect ->
+                    openYouTubeLogin = connect
+                    com.rnfverse.rnfmusic.auth.AuthBridge.openOnboardingAtLogin.value = false
+                    onboardingViewModel.finish()
+                },
+            )
+            return@AppTheme
+        }
+        LaunchedEffect(openYouTubeLogin) {
+            if (openYouTubeLogin) {
+                // The navigation host is composed just after onboarding leaves.
+                delay(600)
+                navController.navigate(LoginDestination)
+                openYouTubeLogin = false
+            }
+        }
         // Read inside AppTheme so MaterialTheme reflects the resolved scheme (light background is #FFFFFF).
         val isLightScheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
-        val backdrop = rememberBackdrop(if (isLightScheme) Color.White else Color.Black)
 
         // The desktop shell is a window colour with panels floating on it. The two schemes mirror
         // each other: the window takes the extreme (pure black / pure white) and the panel steps
@@ -509,6 +692,15 @@ fun App(
         val desktopWindow = if (isLightScheme) desktopWindowLight else desktopWindowDark
         val desktopPanel =
             if (isLightScheme) MaterialTheme.colorScheme.surfaceContainer else desktopPanelDark
+
+        // Backdrop base must match the page, so glass over an empty area reads as the page itself.
+        // On Desktop the page is the panel: its colour is painted outside the recorded layer, and
+        // colorScheme.background carries the seed's hue, which the glass's saturation boost brings out.
+        // Phone and tablet keep the theme match: white page → white glass, dark/AMOLED → black glass.
+        val backdrop =
+            rememberBackdrop(
+                if (isDesktopShell) desktopPanel else if (isLightScheme) Color.White else Color.Black,
+            )
         Scaffold(
             // Watches for userStarted without consuming anything. Dialogs and sheets are windows or
             // layers of their own, so a press inside one (closing the update dialog, say) does not count.
@@ -532,12 +724,13 @@ fun App(
                         enter = fadeIn() + slideInHorizontally(),
                         exit = fadeOut(),
                     ) {
-                        // On Android both materials go through the folding bar, which draws the mini
-                        // player itself. Desktop keeps the always-open flat bar under its own one.
-                        val useFoldingBar = getPlatform() == Platform.Android || isLiquidGlassEnabled == TRUE
+                        // On phones both materials go through the folding bar, which draws the mini player
+                        // itself. Desktop has no folding bar, glass or not: it keeps the always-open flat bar
+                        // under its own mini player.
+                        val useFoldingBar = getPlatform() == Platform.Android || getPlatform() == Platform.iOS
                         Column {
                             AnimatedVisibility(
-                                isShowMiniPlayer && !useFoldingBar && isLiquidGlassEnabled == DataStoreManager.FALSE,
+                                isShowMiniPlayer && !useFoldingBar,
                                 enter = fadeIn() + slideInHorizontally(),
                                 exit = fadeOut(),
                             ) {
@@ -601,10 +794,67 @@ fun App(
                             },
                         ),
                 ) {
+                    val tabletMiniPlayer: @Composable (Modifier) -> Unit = { modifier ->
+                        // Out of the tree at once when the window turns phone-sized, with no exit animation: the
+                        // Box around it starts recording the glass source in that same frame, and a capsule still
+                        // fading out inside it would draw a layer that contains itself until the stack runs out.
+                        if (isTablet) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = isShowMiniPlayer && !isInFullscreen,
+                                modifier = modifier,
+                                enter = fadeIn() + slideInHorizontally(),
+                                exit = fadeOut(),
+                            ) {
+                                MiniPlayer(
+                                    if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
+                                        Modifier
+                                            // Glass keeps its 52dp card; the flat one is 56dp.
+                                            .height(if (isLiquidGlassEnabled == TRUE) 56.dp else 60.dp)
+                                            .fillMaxWidth(0.8f)
+                                            .padding(
+                                                horizontal = 12.dp,
+                                            ).padding(
+                                                bottom = 4.dp,
+                                            )
+                                    } else {
+                                        // Floating capsule, Apple Music style: a fixed size so it never
+                                        // stretches to the window width, and no haze at all — the capsule
+                                        // paints its own liquid glass. Layering haze underneath blurs the
+                                        // same pixels twice and reads as a dark smear, not glass.
+                                        // padding BEFORE height: the other way round the bottom margin
+                                        // eats into the 72dp and the capsule ends up 52dp tall.
+                                        // 60dp is the floor for this layout: the content row is centred
+                                        // on the capsule's axis and the 16dp progress box hangs off the
+                                        // bottom, so the height has to cover the taller of the artwork
+                                        // (32dp) and the two text lines (~33dp), plus that 16dp, plus a
+                                        // gap. Going lower means shrinking the artwork again.
+                                        Modifier
+                                            .wrapContentWidth()
+                                            .padding(bottom = 20.dp)
+                                            .height(60.dp)
+                                    },
+                                    backdrop = backdrop,
+                                    navController = navController,
+                                    onClick = {
+                                        isShowNowPlaylistScreen = true
+                                    },
+                                    onClose = {
+                                        viewModel.stopPlayer()
+                                        viewModel.isServiceRunning = false
+                                    },
+                                    // The page lives in the Now Playing panel, so the panel opens with it.
+                                    onOpenFullscreenLyrics = {
+                                        viewModel.requestFullscreenLyrics()
+                                        isShowNowPlaylistScreen = true
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Row(
                         Modifier.fillMaxSize(),
                     ) {
-                        if (isTablet && !isInFullscreen) {
+                        if (isTablet && !isInFullscreen && !isDesktopShell) {
                             AppNavigationRail(
                                 navController = navController,
                                 showAnalyticsTab = showAnalyticsTab,
@@ -613,18 +863,25 @@ fun App(
                                 viewModel.reloadDestination(klass)
                             }
                         }
+                        // Everything left of Now Playing. On Desktop the capsule player sits on the centre of
+                        // this whole area, sidebar included, and the area is what its glass records, so the
+                        // part over the sidebar refracts the sidebar instead of nothing.
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .weight(1f),
+                        ) {
+                            val renderPanel: @Composable (Modifier) -> Unit = { panelModifier ->
                         // Desktop only: the content sits in its own rounded panel floating on a
                         // pure black window, Spotify style, while the rail stays flat black
                         // outside it. Phones keep one continuous surface — the inset only reads
                         // as deliberate when there is a window frame around it.
                         Box(
-                            Modifier
-                                .fillMaxSize()
-                                .weight(1f)
+                            panelModifier
                                 .then(
                                     if (isDesktopShell) {
                                         Modifier
-                                            .padding(8.dp)
+                                            .padding(start = 8.dp, top = desktopPanelTop, end = 8.dp, bottom = 8.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(desktopPanel)
                                     } else {
@@ -641,9 +898,10 @@ fun App(
                                         // plain transparency. Gating the source on the setting while the
                                         // capsule ignored it was exactly the nested-flag split that kept
                                         // the capsule see-through.
-                                        if ((isLiquidGlassEnabled == TRUE || getPlatform() == Platform.Desktop) &&
+                                        if (isLiquidGlassEnabled == TRUE &&
                                             isTablet &&
-                                            !isInFullscreen
+                                            !isInFullscreen &&
+                                            !isDesktopShell
                                         ) {
                                             Modifier.layerBackdrop(backdrop)
                                         } else {
@@ -655,6 +913,9 @@ fun App(
                                     LocalAppDialogOpen provides appDialogOpen,
                                     LocalNowPlayingOpen provides isShowNowPlaylistScreen,
                                     LocalUserStarted provides userStarted,
+                                    // Glass action sheets opened from these screens refract it.
+                                    LocalAppBackdrop provides backdrop,
+                                    LocalAppWindowHeight provides LocalWindowInfo.current.containerSize.height,
                                 ) {
                                     AppNavigationGraph(
                                         innerPadding = innerPadding,
@@ -673,6 +934,35 @@ fun App(
                                         },
                                     )
                                 }
+                            }
+                        }
+                            }
+                            if (isDesktopShell) {
+                                // The capsule's glass records this Row (sidebar + content), not the Box that
+                                // also holds the capsule: recording its own output is a shader feedback loop.
+                                Row(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .then(
+                                            if (isTablet && !isInFullscreen) Modifier.layerBackdrop(backdrop) else Modifier,
+                                        ),
+                                ) {
+                                    if (isTablet && !isInFullscreen) {
+                                        DesktopSidebar(
+                                            navController = navController,
+                                            containerColor = desktopPanel,
+                                            showAnalyticsTab = showAnalyticsTab,
+                                            showMixForYouTab = showMixForYouTab,
+                                            // No end padding: the content panel's own 8dp is the gap between the two.
+                                            modifier = Modifier.padding(start = 8.dp, top = desktopPanelTop, bottom = 8.dp),
+                                        ) { klass ->
+                                            viewModel.reloadDestination(klass)
+                                        }
+                                    }
+                                    renderPanel(Modifier.fillMaxSize().weight(1f))
+                                }
+                            } else {
+                                renderPanel(Modifier.fillMaxSize())
                             }
                             this@Row.AnimatedVisibility(
                                 modifier =
@@ -737,9 +1027,26 @@ fun App(
                                 Row(
                                     Modifier
                                         .fillMaxHeight()
-                                        .fillMaxWidth(0.35f),
+                                        .then(
+                                            if (isDesktopShell) {
+                                                // The sidebar now sits inside the weighted box, so take the
+                                                // 35% share by hand from the Row minus the old 80dp rail, less
+                                                // the 8dp spacer Desktop no longer has: the card keeps its size.
+                                                Modifier.layout { measurable, constraints ->
+                                                    val width =
+                                                        (
+                                                            ((constraints.maxWidth - 80.dp.roundToPx()) * 0.35f).roundToInt() -
+                                                                8.dp.roundToPx()
+                                                        ).coerceIn(0, constraints.maxWidth)
+                                                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                                                    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                                                }
+                                            } else {
+                                                Modifier.fillMaxWidth(0.35f)
+                                            },
+                                        ),
                                 ) {
-                                    Spacer(Modifier.width(8.dp))
+                                    if (!isDesktopShell) Spacer(Modifier.width(8.dp))
                                     Box(
                                         Modifier
                                             .padding(
@@ -753,7 +1060,7 @@ fun App(
                                                 // read as a pair of floating cards, not one panel
                                                 // with a seam down the middle.
                                                 if (isDesktopShell) {
-                                                    Modifier.padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
+                                                    Modifier.padding(top = desktopPanelTop, end = 8.dp, bottom = 8.dp)
                                                 } else {
                                                     Modifier
                                                 },
@@ -767,16 +1074,25 @@ fun App(
                                                 },
                                             ),
                                     ) {
-                                        ForceDarkContent {
-                                            NowPlayingScreenContent(
-                                                navController = navController,
-                                                sharedViewModel = viewModel,
-                                                isExpanded = true,
-                                                dismissIcon = SimpIcons.ArrowForwardIos,
+                                        // The Desktop panel sits inside the Row the backdrop records, so the
+                                        // sheets it opens (song menu, comments, output) can be glass too.
+                                        // Elsewhere the panel is not in the recording and they stay flat.
+                                        val nowPlayingPanel: @Composable () -> Unit = {
+                                            CompositionLocalProvider(
+                                                LocalAppBackdrop provides if (isDesktopShell) backdrop else null,
+                                                LocalAppWindowHeight provides LocalWindowInfo.current.containerSize.height,
                                             ) {
-                                                isShowNowPlaylistScreen = false
+                                                NowPlayingScreenContent(
+                                                    navController = navController,
+                                                    sharedViewModel = viewModel,
+                                                    isExpanded = true,
+                                                    dismissIcon = SimpIcons.ArrowForwardIos,
+                                                ) {
+                                                    isShowNowPlaylistScreen = false
+                                                }
                                             }
                                         }
+                                        ForceDarkContent { nowPlayingPanel() }
                                     }
                                 }
                             }
@@ -828,6 +1144,10 @@ fun App(
                             )
                         },
                     )
+                }
+
+                if (NightMoodPanel.visible) {
+                    NightModeSheet(onDismiss = { NightMoodPanel.visible = false })
                 }
 
                 if (shouldShowUpdateDialog) {
@@ -941,7 +1261,7 @@ fun App(
                                             textLink =
                                                 TextLinkStyles(
                                                     SpanStyle(
-                                                        fontSize = 11.sp,
+                                                        fontSize = scaledSp(11),
                                                         fontWeight = FontWeight.Normal,
                                                         fontFamily = fontFamily(),
                                                         textDecoration = TextDecoration.Underline,

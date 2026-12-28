@@ -1,12 +1,15 @@
 package com.rnfverse.rnfmusic.ui.screen.library
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,12 +34,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import com.rnfverse.rnfmusic.ui.component.rememberHolderPainter
+import com.rnfverse.rnfmusic.ui.icon.FormatListBulleted
+import com.rnfverse.rnfmusic.ui.icon.GridView
+import com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +63,8 @@ import com.rnfverse.domain.mediaservice.handler.QueueData
 import com.rnfverse.domain.utils.LocalResource
 import com.rnfverse.domain.utils.toArrayListTrack
 import com.rnfverse.domain.utils.toTrack
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
 import com.rnfverse.rnfmusic.extension.getStringBlocking
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.ui.component.SearchBarExit
@@ -61,10 +77,12 @@ import com.rnfverse.rnfmusic.ui.component.PlaylistFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.RippleIconButton
 import com.rnfverse.rnfmusic.ui.component.SongFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.selection.SelectedSongsBottomSheet
+import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionAction
 import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionTopAppBar
 import com.rnfverse.rnfmusic.ui.component.selection.rememberSongSelectionState
 import com.rnfverse.rnfmusic.ui.icon.ArrowBackIosNew
 import com.rnfverse.rnfmusic.ui.icon.Close
+import com.rnfverse.rnfmusic.ui.icon.Delete
 import com.rnfverse.rnfmusic.ui.icon.PlayCircle
 import com.rnfverse.rnfmusic.ui.icon.Search
 import com.rnfverse.rnfmusic.ui.icon.Shuffle
@@ -94,6 +112,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.album_length
 import rnfmusic.composeapp.generated.resources.artists
+import rnfmusic.composeapp.generated.resources.cached
 import rnfmusic.composeapp.generated.resources.downloaded
 import rnfmusic.composeapp.generated.resources.favorite
 import rnfmusic.composeapp.generated.resources.followed
@@ -101,6 +120,9 @@ import rnfmusic.composeapp.generated.resources.liked_songs
 import rnfmusic.composeapp.generated.resources.liked_songs_count
 import rnfmusic.composeapp.generated.resources.lower_plays
 import rnfmusic.composeapp.generated.resources.most_played
+import rnfmusic.composeapp.generated.resources.remove_download
+import rnfmusic.composeapp.generated.resources.replay_mix
+import rnfmusic.composeapp.generated.resources.replay_mix_subtitle
 import rnfmusic.composeapp.generated.resources.search
 import rnfmusic.composeapp.generated.resources.seconds
 import rnfmusic.composeapp.generated.resources.wrapped
@@ -110,6 +132,7 @@ import rnfmusic.composeapp.generated.resources.wrapped_recap_subtitle
 import rnfmusic.composeapp.generated.resources.your_top_albums
 import rnfmusic.composeapp.generated.resources.your_top_artists
 import rnfmusic.composeapp.generated.resources.your_top_tracks
+import com.rnfverse.rnfmusic.ui.component.DownloadStatusCard
 
 @Composable
 @ExperimentalMaterial3Api
@@ -140,7 +163,12 @@ fun LibraryDynamicPlaylistScreen(
     val mostPlayed by viewModel.listMostPlayedSong.collectAsStateWithLifecycle()
     var tempMostPlayed by remember { mutableStateOf(emptyList<SongEntity>()) }
     val downloaded by viewModel.listDownloadedSong.collectAsStateWithLifecycle()
+    val downloadStatus by viewModel.downloadStatus.collectAsStateWithLifecycle()
     var tempDownloaded by remember { mutableStateOf(emptyList<SongEntity>()) }
+    val cached by viewModel.listCachedSong.collectAsStateWithLifecycle()
+    var tempCached by remember { mutableStateOf(emptyList<SongEntity>()) }
+    val replayMix by viewModel.listReplayMixSong.collectAsStateWithLifecycle()
+    var tempReplayMix by remember { mutableStateOf(emptyList<SongEntity>()) }
     val monthlyRecap by viewModel.listMonthlyRecapSong.collectAsStateWithLifecycle()
     var tempMonthlyRecap by remember { mutableStateOf(emptyList<SongEntity>()) }
     val artistLiked by viewModel.listArtistLikedSong.collectAsStateWithLifecycle()
@@ -165,17 +193,33 @@ fun LibraryDynamicPlaylistScreen(
         if (parsed is LibraryDynamicPlaylistType.ArtistLiked) {
             viewModel.getArtistLikedSong(parsed)
         }
+        // Read afresh on every visit: the player cache is not a table anything can observe.
+        if (parsed == LibraryDynamicPlaylistType.Cached) {
+            viewModel.getCachedSong()
+        }
+        // Read on every visit too: the mix changes once a day.
+        if (parsed == LibraryDynamicPlaylistType.ReplayMix) {
+            viewModel.getReplayMixSong()
+        }
         // A top list opened from an older period. This screen gets its own analytics view model,
         // which starts on the latest period, so without this every older period opened as the
         // newest one.
-        parsed.topListRange()?.let { (start, end) -> analyticsViewModel.showRange(start, end) }
+        // A list opened from a custom range carries no range name (dayRange is null) and counts to the
+        // last millisecond of its day, as Analytics does for that range.
+        parsed.topListRange()?.let { (start, end) ->
+            analyticsViewModel.showRange(start, end, wholeLastSecond = parsed.topListDayRange() == null)
+        }
     }
 
-    LaunchedEffect(query) {
+    // Keyed on the downloaded list as well: a download removed while searching has to leave the
+    // filtered list too, not only the full one.
+    LaunchedEffect(query, downloaded) {
         tempFavorite = favorite.filter { it.matches(query) }
         tempFollowed = followed.filter { it.name.contains(query, ignoreCase = true) }
         tempMostPlayed = mostPlayed.filter { it.matches(query) }
         tempDownloaded = downloaded.filter { it.matches(query) }
+        tempCached = cached.filter { it.matches(query) }
+        tempReplayMix = replayMix.filter { it.matches(query) }
         tempMonthlyRecap = monthlyRecap.filter { it.matches(query) }
         tempArtistLiked = artistLiked.filter { it.matches(query) }
         tempTopTracks =
@@ -192,7 +236,9 @@ fun LibraryDynamicPlaylistScreen(
                 ?: emptyList()
     }
 
+    val listState = rememberLazyListState()
     LazyColumn(
+        state = listState,
         modifier = Modifier.hazeSource(hazeState),
         contentPadding = innerPadding,
     ) {
@@ -367,13 +413,23 @@ fun LibraryDynamicPlaylistScreen(
                 else -> {}
             }
         } else {
-            items(
+            // Read before the status card below: this `when` relies on the `if` chain around it having
+            // ruled out the other types, which a statement in between can hide from the compiler.
+            val songs =
                 when (type) {
                     LibraryDynamicPlaylistType.Downloaded -> {
                         if (query.isNotEmpty() && showSearchBar) {
                             tempDownloaded
                         } else {
                             downloaded
+                        }
+                    }
+
+                    LibraryDynamicPlaylistType.Cached -> {
+                        if (query.isNotEmpty() && showSearchBar) {
+                            tempCached
+                        } else {
+                            cached
                         }
                     }
 
@@ -390,6 +446,14 @@ fun LibraryDynamicPlaylistScreen(
                             tempMostPlayed
                         } else {
                             mostPlayed
+                        }
+                    }
+
+                    LibraryDynamicPlaylistType.ReplayMix -> {
+                        if (query.isNotEmpty() && showSearchBar) {
+                            tempReplayMix
+                        } else {
+                            replayMix
                         }
                     }
 
@@ -412,7 +476,93 @@ fun LibraryDynamicPlaylistScreen(
                             artistLiked
                         }
                     }
-                },
+                }
+            if (type == LibraryDynamicPlaylistType.Downloaded) {
+                item(key = "download_status") {
+                    DownloadStatusCard(
+                        active = downloadStatus.active,
+                        paused = downloadStatus.paused,
+                        failed = downloadStatus.failed,
+                        onPauseAll = viewModel::pauseAllDownloads,
+                        onResume = viewModel::resumeAllDownloads,
+                        onRetry = viewModel::retryFailedDownloads,
+                    )
+                }
+            }
+            if (songs.isNotEmpty()) {
+                item(key = "dynamic_view_toggle") {
+                    val dataStore: com.rnfverse.domain.manager.DataStoreManager = koinInject()
+                    val scope = rememberCoroutineScope()
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        RippleIconButton(
+                            if (RnfUiPrefs.libraryGridMode) SimpIcons.FormatListBulleted else SimpIcons.GridView,
+                            Modifier.size(36.dp),
+                            false,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        ) {
+                            val next = !RnfUiPrefs.libraryGridMode
+                            RnfUiPrefs.libraryGridMode = next
+                            scope.launch {
+                                dataStore.putString(RnfUiPrefs.LIBRARY_GRID_MODE_KEY, if (next) com.rnfverse.domain.manager.DataStoreManager.TRUE else com.rnfverse.domain.manager.DataStoreManager.FALSE)
+                            }
+                        }
+                    }
+                }
+            }
+            if (RnfUiPrefs.libraryGridMode) {
+                items(
+                    songs.chunked(3),
+                    key = { row -> "grid_${row.first().videoId}_${row.size}" },
+                ) { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        row.forEach { song ->
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clickable { viewModel.playSong(song.videoId, type = type) },
+                            ) {
+                                AsyncImage(
+                                    model = song.thumbnails,
+                                    placeholder = rememberHolderPainter(),
+                                    error = rememberHolderPainter(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = song.title,
+                                    style = typo().titleSmall,
+                                    color = if (song.videoId == nowPlayingVideoId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = song.artistName?.joinToString(", ").orEmpty(),
+                                    style = typo().bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            } else {
+            items(
+                songs,
                 key = { it.hashCode() },
             ) { song ->
                 SongFullWidthItems(
@@ -437,13 +587,20 @@ fun LibraryDynamicPlaylistScreen(
                     onSelectToggle = { selectionState.toggle(it) },
                 )
             }
+            }
         }
         item {
             EndOfPage()
         }
     }
+    VerticalScrollBar(
+        scrollState = listState,
+        modifier = Modifier.padding(top = innerPadding.calculateTopPadding(), bottom = DesktopMiniPlayerClearance),
+    )
     if (showSelectionSheet) {
         val selectedIds = selectionState.selected.toList()
+        val isDownloadedList = LibraryDynamicPlaylistType.toType(type) == LibraryDynamicPlaylistType.Downloaded
+        val removeDownloadLabel = stringResource(Res.string.remove_download)
         SelectedSongsBottomSheet(
             count = selectedIds.size,
             onDismiss = { showSelectionSheet = false },
@@ -456,14 +613,34 @@ fun LibraryDynamicPlaylistScreen(
                 selectionState.exit()
             },
             onAddToPlaylist = { showSelectionAddToPlaylist = true },
-            onDownload = {
-                selectionViewModel.download(selectedIds)
-                selectionState.exit()
-            },
+            // Everything in the Downloaded list is downloaded already, so Download would do nothing.
+            onDownload =
+                if (isDownloadedList) {
+                    null
+                } else {
+                    {
+                        selectionViewModel.download(selectedIds)
+                        selectionState.exit()
+                    }
+                },
             onAddToFavorite = {
                 selectionViewModel.addToFavorite(selectedIds)
                 selectionState.exit()
             },
+            extraActions =
+                if (isDownloadedList) {
+                    listOf(
+                        SongSelectionAction(
+                            icon = SimpIcons.Delete,
+                            label = removeDownloadLabel,
+                        ) {
+                            viewModel.removeDownloads(selectedIds)
+                            selectionState.exit()
+                        },
+                    )
+                } else {
+                    emptyList()
+                },
         )
     }
     if (showSelectionAddToPlaylist) {
@@ -482,13 +659,20 @@ fun LibraryDynamicPlaylistScreen(
         )
     }
     if (showBottomSheet) {
+        val song = chosenSong ?: return
         NowPlayingBottomSheet(
             onDismiss = {
                 showBottomSheet = false
                 chosenSong = null
             },
             navController = navController,
-            song = chosenSong ?: return,
+            song = song,
+            onRemoveFromCache =
+                if (LibraryDynamicPlaylistType.toType(type) == LibraryDynamicPlaylistType.Cached) {
+                    { viewModel.removeFromCache(song.videoId) }
+                } else {
+                    null
+                },
         )
     }
     Column(
@@ -509,6 +693,10 @@ fun LibraryDynamicPlaylistScreen(
                     stringResource(Res.string.album_length, mostPlayed.size.toString(), "")
                 LibraryDynamicPlaylistType.Downloaded ->
                     stringResource(Res.string.album_length, downloaded.size.toString(), "")
+                LibraryDynamicPlaylistType.Cached ->
+                    stringResource(Res.string.album_length, cached.size.toString(), "")
+                LibraryDynamicPlaylistType.ReplayMix ->
+                    stringResource(Res.string.replay_mix_subtitle)
                 LibraryDynamicPlaylistType.Followed ->
                     "${followed.size} ${stringResource(Res.string.artists)}"
                 is LibraryDynamicPlaylistType.MonthlyRecap ->
@@ -663,12 +851,20 @@ fun LibraryDynamicPlaylistScreen(
                                     (if (query.isNotEmpty() && showSearchBar) tempDownloaded else downloaded)
                                         .map { it.videoId }
 
+                                LibraryDynamicPlaylistType.Cached ->
+                                    (if (query.isNotEmpty() && showSearchBar) tempCached else cached)
+                                        .map { it.videoId }
+
                                 LibraryDynamicPlaylistType.Favorite ->
                                     (if (query.isNotEmpty() && showSearchBar) tempFavorite else favorite)
                                         .map { it.videoId }
 
                                 LibraryDynamicPlaylistType.MostPlayed ->
                                     (if (query.isNotEmpty() && showSearchBar) tempMostPlayed else mostPlayed)
+                                        .map { it.videoId }
+
+                                LibraryDynamicPlaylistType.ReplayMix ->
+                                    (if (query.isNotEmpty() && showSearchBar) tempReplayMix else replayMix)
                                         .map { it.videoId }
 
                                 is LibraryDynamicPlaylistType.ArtistLiked ->
@@ -680,7 +876,8 @@ fun LibraryDynamicPlaylistScreen(
                         selectionState.toggleSelectAll(visible)
                     },
                     onOpenActions = { showSelectionSheet = true },
-                    containerColor = Color.Black,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -730,6 +927,18 @@ sealed class LibraryDynamicPlaylistType {
     data object MostPlayed : LibraryDynamicPlaylistType()
 
     data object Downloaded : LibraryDynamicPlaylistType()
+
+    /**
+     * Songs the player cache holds in full and that are not downloaded. Android only: Desktop keeps
+     * no song cache on disk.
+     */
+    data object Cached : LibraryDynamicPlaylistType()
+
+    /**
+     * The local Replay Mix: the songs played most in the last week, then the last month, rebuilt
+     * once a day. Plays as a radio that goes on past its list (see `REPLAY_MIX_PLAYLIST_ID`).
+     */
+    data object ReplayMix : LibraryDynamicPlaylistType()
 
     /**
      * The three top lists carry the period they were opened for, so the list on screen is the one
@@ -799,6 +1008,8 @@ sealed class LibraryDynamicPlaylistType {
             Followed -> Res.string.followed
             MostPlayed -> Res.string.most_played
             Downloaded -> Res.string.downloaded
+            Cached -> Res.string.cached
+            ReplayMix -> Res.string.replay_mix
             is TopAlbums -> Res.string.your_top_albums
             is TopArtists -> Res.string.your_top_artists
             is TopTracks -> Res.string.your_top_tracks
@@ -869,6 +1080,8 @@ sealed class LibraryDynamicPlaylistType {
             Followed -> "followed"
             MostPlayed -> "most_played"
             Downloaded -> "downloaded"
+            Cached -> "cached"
+            ReplayMix -> "replay_mix"
             is TopAlbums -> TOP_ALBUMS + periodSuffix()
             is TopArtists -> TOP_ARTISTS + periodSuffix()
             is TopTracks -> TOP_TRACKS + periodSuffix()
@@ -891,6 +1104,8 @@ sealed class LibraryDynamicPlaylistType {
                 "followed" -> Followed
                 "most_played" -> MostPlayed
                 "downloaded" -> Downloaded
+                "cached" -> Cached
+                "replay_mix" -> ReplayMix
                 TOP_ALBUMS -> TopAlbums()
                 TOP_ARTISTS -> TopArtists()
                 TOP_TRACKS -> TopTracks()

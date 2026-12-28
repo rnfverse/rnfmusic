@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.rnfverse.domain.mediaservice.handler.ControlState
 import com.rnfverse.domain.mediaservice.handler.RepeatState
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.ui.icon.Pause
 import com.rnfverse.rnfmusic.ui.icon.PauseCircle
 import com.rnfverse.rnfmusic.ui.icon.PlayArrow
@@ -51,7 +52,7 @@ fun PlayerControlLayout(
     activeColor: Color = seed,
     contentColor: Color = Color.White,
     onUIEvent: (UIEvent) -> Unit,
-) {
+) = LeftToRight {
     val height = if (isSmallSize) 48.dp else 96.dp
     val smallIcon = if (isSmallSize) 20.dp to 28.dp else 32.dp to 42.dp
     val mediumIcon = if (isSmallSize) 28.dp to 38.dp else 42.dp to 52.dp

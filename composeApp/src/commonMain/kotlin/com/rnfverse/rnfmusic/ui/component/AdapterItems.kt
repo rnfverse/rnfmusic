@@ -1,5 +1,10 @@
 package com.rnfverse.rnfmusic.ui.component
 
+import androidx.compose.material3.IconButton
+import rnfmusic.composeapp.generated.resources.home_picked_label
+import com.rnfverse.rnfmusic.ui.icon.MoreVert
+import com.rnfverse.rnfmusic.ui.icon.AddCircleOutline
+import com.rnfverse.rnfmusic.ui.component.share.ShareCardItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -7,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -20,9 +24,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,11 +47,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +69,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
@@ -103,15 +113,21 @@ import com.rnfverse.domain.utils.toSongEntity
 import com.rnfverse.domain.utils.toTrack
 import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.ui.HorizontalScrollBar
+import com.rnfverse.rnfmusic.extension.getStringBlocking
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.BrowseDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.list.LocalPlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PodcastDestination
 import com.rnfverse.rnfmusic.ui.icon.PlayArrow
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.LocalForceDarkText
+import com.rnfverse.rnfmusic.ui.theme.scaledSp
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.HomeViewModel
 import com.rnfverse.rnfmusic.viewModel.base.BaseViewModel
@@ -126,6 +142,7 @@ import rnfmusic.composeapp.generated.resources.description
 import rnfmusic.composeapp.generated.resources.more
 import rnfmusic.composeapp.generated.resources.play_all
 import rnfmusic.composeapp.generated.resources.playlist
+import rnfmusic.composeapp.generated.resources.radio
 import rnfmusic.composeapp.generated.resources.subscribers
 import rnfmusic.composeapp.generated.resources.wrapped_recap_subtitle
 import rnfmusic.composeapp.generated.resources.you
@@ -154,6 +171,7 @@ fun HomeItem(
     Column {
         HomeSectionHeader(data = data, navController = navController, onPlayAll = { homeViewModel.playAll(data) })
         LazyRow(
+            modifier = Modifier.mouseDragScroll(lazyListState, snapperFlingBehavior),
             state = lazyListState,
             flingBehavior = snapperFlingBehavior,
         ) {
@@ -183,6 +201,21 @@ fun HomeItem(
         }
     }
 }
+
+/** Prefix of the playlistId Home gives a playlist made inside the app, so its card opens the local playlist. */
+const val LOCAL_PLAYLIST_PREFIX = "local:"
+
+/**
+ * True while a mood is picked on Home: YouTube's own mood home is shown as it is, with each shelf's round picture
+ * (the artist or channel logo) beside its title, like SimpMusic does.
+ */
+val LocalShowShelfAvatar = androidx.compose.runtime.compositionLocalOf { false }
+
+/** The round picture (your profile photo on "Listen again") in front of a shelf title. Off by design. */
+private const val SHOW_SHELF_AVATAR = false
+
+/** The gradient bar in front of every shelf title in the RnfMusic home style. Off to match the mock-up. */
+private const val SHOW_SHELF_ACCENT_BAR = false
 
 /**
  * A Home shelf's header: the optional avatar, strapline and title, plus the one button YouTube
@@ -221,8 +254,17 @@ fun HomeSectionHeader(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // RnfMusic home style: a brand-gradient accent bar in front of every shelf title.
+        if (SHOW_SHELF_ACCENT_BAR && com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.homeRnf) {
+            Box(
+                Modifier
+                    .size(width = 4.dp, height = 26.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(com.rnfverse.rnfmusic.ui.theme.RnfColors.VerticalGradient),
+            )
+        }
         AnimatedVisibility(
-            visible = (data.thumbnail?.lastOrNull() != null),
+            visible = (SHOW_SHELF_AVATAR || LocalShowShelfAvatar.current || !data.channelId.isNullOrEmpty()) && (data.thumbnail?.lastOrNull() != null),
             modifier = Modifier.align(Alignment.CenterVertically),
         ) {
             AsyncImage(
@@ -237,8 +279,11 @@ fun HomeSectionHeader(
                 contentDescription = "",
                 placeholder = rememberHolderPainter(),
                 error = rememberHolderPainter(),
+                // The gap belongs to the picture: a shelf without one starts its title on the
+                // section's edge, where Quick picks and the other headers start theirs.
                 modifier =
                     Modifier
+                        .padding(end = 10.dp)
                         .size(36.dp)
                         .clip(
                             CircleShape,
@@ -248,7 +293,7 @@ fun HomeSectionHeader(
         Column(
             Modifier
                 .weight(1f)
-                .padding(start = 10.dp),
+                .padding(start = if (SHOW_SHELF_AVATAR || SHOW_SHELF_ACCENT_BAR || LocalShowShelfAvatar.current || !data.channelId.isNullOrEmpty()) 10.dp else 0.dp),
         ) {
             AnimatedVisibility(visible = (data.subtitle != null && data.subtitle != "")) {
                 Text(
@@ -258,7 +303,12 @@ fun HomeSectionHeader(
             }
             Text(
                 text = data.title,
-                style = typo().headlineMedium,
+                style =
+                    if (com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.homeRnf) {
+                        typo().headlineMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    } else {
+                        typo().headlineMedium
+                    },
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 modifier = Modifier.fillMaxWidth(),
@@ -293,6 +343,7 @@ fun HomeSectionHeader(
  * starts its radio, anything else opens its page. Shared by Home's rows and the "More" page, so an
  * item behaves the same in both.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeContentCard(
     temp: Content,
@@ -313,14 +364,55 @@ fun HomeContentCard(
                     ),
                 )
             }, data = temp, fillMaxWidth = fillMaxWidth)
-        } else {
+        } else if (playlistId.startsWith(LOCAL_PLAYLIST_PREFIX)) {
+            // A playlist made inside the app (Home's "Your playlists" row lists these too).
             HomeItemContentPlaylist(onClick = {
-                navController.navigate(
-                    PlaylistDestination(
-                        playlistId = playlistId,
-                    ),
+                playlistId.removePrefix(LOCAL_PLAYLIST_PREFIX).toLongOrNull()?.let { navController.navigate(LocalPlaylistDestination(id = it)) }
+            }, data = temp, fillMaxWidth = fillMaxWidth, onPlay = null)
+        } else {
+            // A long press offers Like and Share for the playlist or radio without opening it.
+            var showMenu by remember { mutableStateOf(false) }
+            HomeItemContentPlaylist(
+                onClick = {
+                    navController.navigate(
+                        PlaylistDestination(
+                            playlistId = playlistId,
+                        ),
+                    )
+                },
+                onLongClick = { showMenu = true },
+                data = temp,
+                fillMaxWidth = fillMaxWidth,
+                onPlay = temp.hoverPlay(viewModel),
+            )
+            if (showMenu) {
+                PlaylistBottomSheet(
+                    onDismiss = { showMenu = false },
+                    playlistId = playlistId,
+                    playlistName = temp.title,
+                    // The id the card opens, which is also the id the playlist page saves under.
+                    saveAs =
+                        PlaylistEntity(
+                            id = playlistId,
+                            title = temp.title,
+                            // The card's own subtitle is every run YouTube sent joined ("Thế Anh Trần •
+                            // 9.8K views"); the author is its first part. `artists` cannot be used here:
+                            // on playlist cards it holds the view count.
+                            author = temp.description?.substringBefore(" • ")?.trim()?.takeIf { it.isNotEmpty() },
+                            thumbnails = temp.thumbnails.lastOrNull()?.url ?: "",
+                        ),
+                    shareCard =
+                        ShareCardItem(
+                            title = temp.title,
+                            subtitle =
+                                listOfNotNull(
+                                    stringResource(Res.string.playlist),
+                                    temp.description?.substringBefore(" • ")?.trim()?.takeIf { it.isNotEmpty() },
+                                ).joinToString(" · "),
+                            artworkUrl = temp.thumbnails.lastOrNull()?.url,
+                        ),
                 )
-            }, data = temp, fillMaxWidth = fillMaxWidth, onPlay = temp.hoverPlay(viewModel))
+            }
         }
     } else if ((browseId != null && temp.videoId == null) || (browseId != null && temp.videoId == "")) {
         if (browseId.startsWith("UC")) {
@@ -382,6 +474,32 @@ private fun Content.hoverPlay(viewModel: BaseViewModel): (() -> Unit)? {
     return { viewModel.playFromEndpoint(endpoint, title) }
 }
 
+// Android packs the Home-family cards tighter than Desktop: 8dp sides, so two artworks sit 16dp apart
+// instead of 20. Desktop keeps the values it was tuned with.
+private val compactCards = getPlatform() == Platform.Android
+private val cardSidePadding = if (compactCards) 8.dp else 10.dp
+
+/**
+ * The tallest text block under a Home card's artwork — HomeItemSong's: 8dp, two title lines, and the
+ * subtitle row (its line plus 6dp, or the 20dp explicit badge) — measured in this device's own text.
+ * Android floors a card at artwork + this, so the tallest card in a row ends right under its subtitle.
+ * Desktop keeps its fixed 70dp, measured where Skia counts Poppins' line gap; on Android that left ~10dp spare.
+ */
+@Composable
+private fun cardTextBlockFloor(): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val title = typo().titleSmall
+    val subtitle = typo().bodySmall
+    return remember(measurer, density, title, subtitle) {
+        with(density) {
+            val titleLines = measurer.measure("A\nA", title).size.height.toDp()
+            val subtitleRow = maxOf(measurer.measure("A", subtitle).size.height.toDp() + 6.dp, 20.dp)
+            8.dp + titleLines + subtitleRow
+        }
+    }
+}
+
 /**
  * Spotify-style hover for a Home card: while the pointer is over it, or keyboard focus is on it,
  * the card sits on a faint onSurface tint and [HoverPlayButton] rises onto the artwork. Touch
@@ -404,6 +522,23 @@ internal fun rememberCardHover(enabled: Boolean): Pair<Modifier, Boolean> {
             .hoverable(source)
             .drawBehind { drawRoundRect(color = tint, cornerRadius = CornerRadius(8.dp.toPx())) }
     return modifier to active
+}
+
+/**
+ * Zooms a hovered Home card's artwork inside its own frame. It goes after the frame's clip, so the
+ * picture grows while the frame stays put and never spills onto the next card in the row.
+ */
+@Composable
+internal fun Modifier.hoverZoom(active: Boolean): Modifier {
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1f,
+        animationSpec = tween(200),
+        label = "hoverZoom",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
 }
 
 /** The theme-coloured play button of a hovered Home card, rising onto the artwork's corner. */
@@ -456,7 +591,7 @@ internal fun Content.playRadio(viewModel: BaseViewModel) {
             listTracks = arrayListOf(firstQueue),
             firstPlayedTrack = firstQueue,
             playlistId = "RDAMVM$videoId",
-            playlistName = title,
+            playlistName = "\"$title\" ${getStringBlocking(Res.string.radio)}",
             playlistType = PlaylistType.RADIO,
             continuation = null,
         ),
@@ -499,6 +634,7 @@ fun NavController.navigateToMoreEndpoint(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeItemContentPlaylist(
     onClick: () -> Unit,
@@ -509,6 +645,7 @@ fun HomeItemContentPlaylist(
     fillMaxWidth: Boolean = false,
     // Home's hover play button; null leaves the card exactly as it was.
     onPlay: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val titleColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
     val textWidth = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(thumbSize)
@@ -519,20 +656,21 @@ fun HomeItemContentPlaylist(
             .wrapContentSize()
             .focusable(true)
             .clip(RoundedCornerShape(8.dp))
-            .clickable {
-                onClick()
-            },
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Column(
             modifier =
                 Modifier
-                    .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 6.dp)
+                    .padding(start = cardSidePadding, top = 10.dp, end = cardSidePadding, bottom = 6.dp)
                     // One floor for every home card, so a row mixing them stays one height. 70
                     // covers the tallest text block among them, HomeItemSong's: 69.5dp when the
                     // text engine counts Poppins' line gap (Skia on Desktop does), 65.8dp when not.
                     // A cell-filling card has no such row to match and its artwork is narrower than
                     // thumbSize, so the floor would only add empty space under every tile.
-                    .then(if (fillMaxWidth) Modifier else Modifier.heightIn(min = thumbSize + 70.dp)),
+                    .then(if (fillMaxWidth) Modifier else Modifier.heightIn(min = thumbSize + if (compactCards) cardTextBlockFloor() else 70.dp)),
         ) {
             val thumb =
                 when (data) {
@@ -639,8 +777,8 @@ fun HomeItemContentPlaylist(
                         (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.size(thumbSize))
                             .aspectRatio(1f)
                             .clip(
-                                RoundedCornerShape(10.dp),
-                            ),
+                                ArtworkShape,
+                            ).hoverZoom(hovered),
                 )
                 if (onPlay != null) HoverPlayButton(visible = hovered, onClick = onPlay)
             }
@@ -755,7 +893,7 @@ fun HomeItemContentPlaylist(
                 modifier =
                     textWidth
                         .wrapContentHeight(align = Alignment.CenterVertically)
-                        .basicMarquee(
+                        .titleMarquee(
                             initialDelayMillis = 2000,
                             repeatDelayMillis = 2000,
                             velocity = 25.dp,
@@ -790,7 +928,8 @@ fun QuickPicksItem(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(10.dp),
+                    // 44dp artwork plus this padding is the grid's cell: 64dp, or 56dp on Android.
+                    .padding(horizontal = 10.dp, vertical = if (compactCards) 6.dp else 10.dp),
         ) {
             AsyncImage(
                 model =
@@ -809,7 +948,7 @@ fun QuickPicksItem(
                         .align(Alignment.CenterVertically)
                         .size(44.dp)
                         .clip(
-                            RoundedCornerShape(10),
+                            ArtworkShape,
                         ),
             )
             Column(
@@ -820,7 +959,7 @@ fun QuickPicksItem(
                 verticalArrangement = Arrangement.SpaceEvenly,
             ) {
                 // One line + marquee, NOT maxLines = 2: the parent LazyHorizontalGrid uses
-                // GridCells.Fixed(4) over a fixed 256.dp, so every cell is exactly 64.dp and a
+                // GridCells.Fixed(4) over a fixed 256.dp (224.dp on Android), so every cell is exactly 64.dp (56.dp) and a
                 // second title line pushes the artist row out of the cell, where the grid clips it.
                 Text(
                     text = data.title,
@@ -834,14 +973,19 @@ fun QuickPicksItem(
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .padding(
                                 bottom = 3.dp,
-                            ).basicMarquee(
+                            ).titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 initialDelayMillis = 2000,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
                             ),
                 )
-                LazyRow(verticalAlignment = Alignment.CenterVertically) {
+                val subtitleRowState = rememberLazyListState()
+                LazyRow(
+                    modifier = Modifier.mouseDragScroll(subtitleRowState),
+                    state = subtitleRowState,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     item {
                         androidx.compose.animation.AnimatedVisibility(visible = data.isExplicit == true) {
                             ExplicitBadge(
@@ -852,6 +996,9 @@ fun QuickPicksItem(
                                         .weight(1f),
                             )
                         }
+                    }
+                    if (data.isLive) {
+                        item { LiveBadge(modifier = Modifier.padding(end = 6.dp)) }
                     }
                     item {
                         Text(
@@ -864,7 +1011,7 @@ fun QuickPicksItem(
                                 Modifier
                                     .fillMaxWidth()
                                     .wrapContentHeight(align = Alignment.CenterVertically)
-                                    .basicMarquee(
+                                    .titleMarquee(
                                         initialDelayMillis = 2000,
                                         repeatDelayMillis = 2000,
                                         velocity = 25.dp,
@@ -905,8 +1052,8 @@ fun HomeItemSong(
         Column(
             modifier =
                 Modifier
-                    .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 6.dp)
-                    .heightIn(min = 230.dp),
+                    .padding(start = cardSidePadding, top = 10.dp, end = cardSidePadding, bottom = 6.dp)
+                    .heightIn(min = if (compactCards) 160.dp + cardTextBlockFloor() else 230.dp),
         ) {
             val thumb =
                 data.thumbnails.lastOrNull()?.url?.let {
@@ -934,8 +1081,8 @@ fun HomeItemSong(
                         Modifier
                             .then(if (fillMaxWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(160.dp))
                             .clip(
-                                RoundedCornerShape(10.dp),
-                            ),
+                                ArtworkShape,
+                            ).hoverZoom(hovered),
                 )
                 if (onPlay != null) HoverPlayButton(visible = hovered, onClick = onPlay)
             }
@@ -976,7 +1123,7 @@ fun HomeItemSong(
                     modifier =
                         textWidth
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 initialDelayMillis = 2000,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
@@ -1016,8 +1163,8 @@ fun HomeItemVideo(
         Column(
             modifier =
                 Modifier
-                    .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 6.dp)
-                    .heightIn(min = 230.dp),
+                    .padding(start = cardSidePadding, top = 10.dp, end = cardSidePadding, bottom = 6.dp)
+                    .heightIn(min = if (compactCards) 160.dp + cardTextBlockFloor() else 230.dp),
         ) {
             val thumb = data.thumbnails.lastOrNull()?.url
             Box(Modifier.align(Alignment.CenterHorizontally)) {
@@ -1030,8 +1177,8 @@ fun HomeItemVideo(
                             .diskCacheKey(thumb)
                             .crossfade(550)
                             .build(),
-                    placeholder = rememberHolderPainter(isVideo = true),
-                    error = rememberHolderPainter(isVideo = true),
+                    placeholder = rememberHolderPainter(),
+                    error = rememberHolderPainter(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier =
@@ -1039,8 +1186,8 @@ fun HomeItemVideo(
                             .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.height(160.dp))
                             .aspectRatio(16f / 9f)
                             .clip(
-                                RoundedCornerShape(10.dp),
-                            ),
+                                ArtworkShape,
+                            ).hoverZoom(hovered),
                 )
                 if (onPlay != null) HoverPlayButton(visible = hovered, onClick = onPlay)
             }
@@ -1078,7 +1225,7 @@ fun HomeItemVideo(
                         Modifier
                             .weight(1f)
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 initialDelayMillis = 2000,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
@@ -1095,10 +1242,10 @@ fun HomeItemVideo(
  * SemiBold, which made the chip taller than the line it sits on.
  */
 @Composable
-private fun LiveBadge(modifier: Modifier = Modifier) {
+internal fun LiveBadge(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(Res.string.live_badge),
-        style = typo().bodySmall.copy(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold),
+        style = typo().bodySmall.copy(fontSize = scaledSp(9), lineHeight = scaledSp(11), fontWeight = FontWeight.Bold),
         color = Color.White,
         maxLines = 1,
         modifier =
@@ -1134,10 +1281,10 @@ fun HomeItemArtist(
         Column(
             modifier =
                 Modifier
-                    .padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 6.dp)
-                    .heightIn(min = 230.dp),
+                    .padding(start = cardSidePadding, top = 10.dp, end = cardSidePadding, bottom = 6.dp)
+                    .heightIn(min = if (compactCards) 160.dp + cardTextBlockFloor() else 230.dp),
         ) {
-            val thumb = data.thumbnails.lastOrNull()?.url
+            val thumb = (data.thumbnails.lastOrNull()?.url).asSquareArtistImage()
             AsyncImage(
                 model =
                     ImageRequest
@@ -1181,7 +1328,7 @@ fun HomeItemArtist(
                 modifier =
                     textWidth
                         .wrapContentHeight(align = Alignment.CenterVertically)
-                        .basicMarquee(
+                        .titleMarquee(
                             initialDelayMillis = 2000,
                             repeatDelayMillis = 2000,
                             velocity = 25.dp,
@@ -1265,8 +1412,8 @@ fun ItemVideoChart(
                         .diskCacheKey(thumb)
                         .crossfade(550)
                         .build(),
-                placeholder = rememberHolderPainter(isVideo = true),
-                error = rememberHolderPainter(isVideo = true),
+                placeholder = rememberHolderPainter(),
+                error = rememberHolderPainter(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =
@@ -1275,7 +1422,7 @@ fun ItemVideoChart(
                         .width(280.dp)
                         .height(160.dp)
                         .clip(
-                            RoundedCornerShape(10),
+                            ArtworkShape,
                         ),
             )
             Row {
@@ -1320,7 +1467,7 @@ fun ItemVideoChart(
                             Modifier
                                 .width(210.dp)
                                 .wrapContentHeight(align = Alignment.CenterVertically)
-                                .basicMarquee(
+                                .titleMarquee(
                                     initialDelayMillis = 2000,
                                     repeatDelayMillis = 2000,
                                     velocity = 25.dp,
@@ -1423,7 +1570,7 @@ fun ItemArtistChart(
                     modifier =
                         Modifier
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 initialDelayMillis = 2000,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
@@ -1495,7 +1642,7 @@ fun ItemTrackChart(
                         .align(Alignment.CenterVertically)
                         .size(50.dp)
                         .clip(
-                            RoundedCornerShape(10),
+                            ArtworkShape,
                         ),
             )
             Column(
@@ -1530,7 +1677,7 @@ fun ItemTrackChart(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 initialDelayMillis = 2000,
                                 repeatDelayMillis = 2000,
                                 velocity = 25.dp,
@@ -1566,11 +1713,14 @@ fun MoodAndGenresContentItem(
                         horizontal = 15.dp,
                     ).fillMaxWidth(),
         )
+        val rowState = rememberLazyListState()
         LazyRow(
             modifier =
-                Modifier.padding(
-                    10.dp,
-                ),
+                Modifier
+                    .padding(
+                        10.dp,
+                    ).mouseDragScroll(rowState),
+            state = rowState,
         ) {
             val itemList =
                 when (data) {
@@ -1626,6 +1776,127 @@ fun MoodAndGenresContentItem(
                         )
                     }
                 }, data = item)
+            }
+        }
+    }
+}
+
+/**
+ * The "More" / "Play all" button beside a section title. Material reserves 48dp around every
+ * clickable and gives a button a 40dp minimum height, which made a header carrying this button
+ * 20dp taller than one without it. This one is only its text plus 2dp above and below, so a header
+ * with the button and a header without it stand the same height. Fingers still get a 48dp target:
+ * Compose widens the touch bounds of anything smaller than that on its own.
+ */
+@Composable
+fun SectionHeaderButton(
+    text: String,
+    onClick: () -> Unit,
+) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        TextButton(
+            onClick = onClick,
+            // Any non-zero minimum here keeps TextButton's own 40dp minimum height from applying.
+            modifier = Modifier.defaultMinSize(minHeight = 1.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+            colors =
+                ButtonDefaults
+                    .textButtonColors()
+                    .copy(contentColor = MaterialTheme.colorScheme.onSurface),
+        ) {
+            Text(text, style = typo().bodySmall)
+        }
+    }
+}
+
+/**
+ * Home's "Picked for you": one song RnfMusic chose for you, as a wide card with its artwork, a label, the title and
+ * artists, a menu, a button for adding it (it opens the song menu, which has Add to playlist and Like) and a play
+ * button. Tapping the card plays the song's radio, like any other song card on Home.
+ */
+@Composable
+fun PickedForYouCard(
+    data: HomeItem,
+    navController: NavController,
+    homeViewModel: HomeViewModel = koinViewModel(),
+) {
+    val song = data.contents.firstOrNull() ?: return
+    var menuShown by remember { mutableStateOf(false) }
+    if (menuShown) {
+        NowPlayingBottomSheet(
+            onDismiss = { menuShown = false },
+            song = song.toTrack().toSongEntity(),
+            navController = navController,
+        )
+    }
+    val shape = RoundedCornerShape(14.dp)
+    Column {
+        Text(
+            data.title,
+            style = typo().headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+                .clickable { song.playRadio(homeViewModel) },
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalPlatformContext.current).data(song.thumbnails?.lastOrNull()?.url).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(150.dp),
+            )
+            Column(
+                Modifier.weight(1f).height(150.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f).padding(top = 4.dp)) {
+                        Text(
+                            stringResource(Res.string.home_picked_label),
+                            style = typo().bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            song.title,
+                            style = typo().titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                        )
+                        Text(
+                            song.artists?.joinToString(", ") { it.name }.orEmpty(),
+                            style = typo().bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    IconButton(onClick = { menuShown = true }) {
+                        Icon(SimpIcons.MoreVert, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { menuShown = true }) {
+                        Icon(SimpIcons.AddCircleOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                    }
+                    Box(
+                        Modifier
+                            .padding(end = 10.dp)
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable { song.playRadio(homeViewModel) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(SimpIcons.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+                    }
+                }
             }
         }
     }

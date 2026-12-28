@@ -26,5 +26,5 @@ Notifications still present are the app's own (followed-artist releases, downloa
 
 ## Placeholders to replace
 - `rnfmusic.org` links/deep-link host and `github.com/rnfverse-dev/RnfMusic` are placeholders (you may not own them).
-- `vivoAndroidApp` uses applicationId `com.spotify.music` (upstream vivo variant). Delete that module if you don't need it.
+- `vivoAndroidApp` (applicationId `com.spotify.music`) was removed in patch 23, with its `--vivo` build flag and the `com.spotify.music` entry in `Config.OFFICIAL_PACKAGE_NAMES`.
 - Not compiled here (no network in the sandbox). Expect to fix small build errors on first Gradle sync.

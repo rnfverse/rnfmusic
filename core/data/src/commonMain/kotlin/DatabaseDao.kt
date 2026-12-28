@@ -13,7 +13,12 @@ import com.rnfverse.domain.data.entities.ArtistMotionEntity
 import com.rnfverse.domain.data.entities.AutoEqCurveEntity
 import com.rnfverse.domain.data.entities.AutoEqEntryEntity
 import com.rnfverse.domain.data.entities.AutoEqIndexMetaEntity
+import com.rnfverse.domain.data.entities.BlockedArtistEntity
+import com.rnfverse.domain.data.entities.BlockedSongEntity
+import com.rnfverse.domain.data.entities.DeletedLyricsEntity
 import com.rnfverse.domain.data.entities.EpisodeEntity
+import com.rnfverse.domain.data.entities.EqualizerOutputEntity
+import com.rnfverse.domain.data.entities.EqualizerPresetEntity
 import com.rnfverse.domain.data.entities.FollowedArtistSingleAndAlbum
 import com.rnfverse.domain.data.entities.GoogleAccountEntity
 import com.rnfverse.domain.data.entities.LocalPlaylistEntity
@@ -21,10 +26,12 @@ import com.rnfverse.domain.data.entities.LyricsEntity
 import com.rnfverse.domain.data.entities.NewFormatEntity
 import com.rnfverse.domain.data.entities.NotificationEntity
 import com.rnfverse.domain.data.entities.PairSongLocalPlaylist
+import com.rnfverse.domain.data.entities.PlaybackPositionEntity
 import com.rnfverse.domain.data.entities.PlaylistEntity
 import com.rnfverse.domain.data.entities.PodcastWithEpisodes
 import com.rnfverse.domain.data.entities.PodcastsEntity
 import com.rnfverse.domain.data.entities.QueueEntity
+import com.rnfverse.domain.data.entities.RecognizedSongEntity
 import com.rnfverse.domain.data.entities.SearchHistory
 import com.rnfverse.domain.data.entities.SetVideoIdEntity
 import com.rnfverse.domain.data.entities.SongEntity
@@ -33,17 +40,26 @@ import com.rnfverse.domain.data.entities.TranslatedLyricsEntity
 import com.rnfverse.domain.data.entities.YourYouTubePlaylistList
 import com.rnfverse.domain.data.entities.analytics.EventArtistEntity
 import com.rnfverse.domain.data.entities.analytics.PlaybackEventEntity
+import com.rnfverse.domain.data.entities.analytics.query.ArtistFirstPlay
+import com.rnfverse.domain.data.entities.analytics.query.ArtistListening
+import com.rnfverse.domain.data.entities.analytics.query.SongPlaysGenres
 import com.rnfverse.domain.data.entities.analytics.query.DecadeCount
 import com.rnfverse.domain.data.entities.analytics.query.PlaybackSample
+import com.rnfverse.domain.data.entities.analytics.query.SongPlaySample
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedAlbum
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedArtist
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedArtistTime
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedTracks
+import com.rnfverse.domain.data.model.blocked.BlockedArtist
+import com.rnfverse.domain.data.model.genre.SongGenre
+import com.rnfverse.domain.data.model.blocked.BlockedContent
 import com.rnfverse.domain.data.type.PlaylistType
 import com.rnfverse.domain.data.type.RecentlyType
 import com.rnfverse.domain.extension.now
+import com.rnfverse.domain.utils.LIVE_RESULT_TYPE
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDateTime
+import com.rnfverse.domain.data.entities.PendingDownloadEntity
 
 /**
  * The album name older builds stored when they could not find a real one.
@@ -255,6 +271,13 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE videoId = :videoId")
     fun getSongAsFlow(videoId: String): Flow<SongEntity?>
 
+    /** Stores a song's genres (database 34). Written only by SongGenreFetcher. */
+    @Query("UPDATE song SET genres = :genres WHERE videoId = :videoId")
+    suspend fun updateSongGenres(
+        videoId: String,
+        genres: List<SongGenre>,
+    )
+
     @Query("UPDATE song SET totalPlayTime = totalPlayTime + 1 WHERE videoId = :videoId")
     suspend fun updateTotalPlayTime(videoId: String)
 
@@ -383,6 +406,22 @@ interface DatabaseDao {
         videoId: String,
     ): Int
 
+    // What YouTube last said about this song (LIKE, DISLIKE or INDIFFERENT); "Skip disliked songs" reads it.
+    @Query("UPDATE song SET likeStatus = :likeStatus WHERE videoId = :videoId AND likeStatus != :likeStatus")
+    suspend fun updateSongLikeStatus(
+        likeStatus: String,
+        videoId: String,
+    ): Int
+
+    // `resultType` doubles as the live marker (LIVE_RESULT_TYPE). insertSong is IGNORE, so a row
+    // that already exists only learns it is live through these.
+    @Query("UPDATE song SET resultType = '$LIVE_RESULT_TYPE' WHERE videoId = :videoId")
+    suspend fun markSongLive(videoId: String): Int
+
+    // Clears the marker and nothing else: a row whose resultType holds some other label keeps it.
+    @Query("UPDATE song SET resultType = NULL WHERE videoId = :videoId AND resultType = '$LIVE_RESULT_TYPE'")
+    suspend fun unmarkSongLive(videoId: String): Int
+
     @Query("SELECT * FROM song WHERE totalPlayTime > 1 ORDER BY totalPlayTime DESC LIMIT 50")
     fun getMostPlayedSongs(): Flow<List<SongEntity>>
 
@@ -412,6 +451,25 @@ interface DatabaseDao {
         videoId: String,
         downloadedAt: LocalDateTime? = if (downloadState == 3) now() else null,
     )
+
+    /** Songs holding [category], oldest download first. One still downloading has no date yet and sorts last. */
+    @Query("SELECT * FROM song WHERE category = :category ORDER BY downloadedAt IS NULL, downloadedAt")
+    suspend fun getSongsByCategory(category: String): List<SongEntity>
+
+    /** Returns how many rows changed, so a caller can tell the song row is gone. */
+    @Query("UPDATE song SET category = :category WHERE videoId = :videoId")
+    suspend fun updateSongCategory(
+        category: String?,
+        videoId: String,
+    ): Int
+
+    /** Drops [category] from songs that are no longer downloaded: removed by hand, or failed. */
+    @Query("UPDATE song SET category = NULL WHERE category = :category AND downloadState = 0")
+    suspend fun clearCategoryFromNotDownloaded(category: String): Int
+
+    /** Drops [category] from liked songs: the user keeps those once liked songs are auto-downloaded. */
+    @Query("UPDATE song SET category = NULL WHERE category = :category AND liked = 1")
+    suspend fun clearCategoryFromLiked(category: String): Int
 
     @Query("UPDATE song SET durationSeconds = :durationSeconds WHERE videoId = :videoId")
     suspend fun updateDurationSeconds(
@@ -592,6 +650,18 @@ interface DatabaseDao {
         downloadedAt: LocalDateTime? = if (downloadState == 3) now() else null,
     )
 
+    /**
+     * The song list of a playlist that is still downloaded (or downloading), and nothing else in its row,
+     * so liked or a download removed meanwhile is never written back. Returns the rows changed: 0 once its
+     * download is removed.
+     */
+    @Query("UPDATE playlist SET tracks = :tracks, trackCount = :trackCount WHERE id = :playlistId AND downloadState != 0")
+    suspend fun updateDownloadedPlaylistTracks(
+        playlistId: String,
+        tracks: String,
+        trackCount: Int,
+    ): Int
+
     @Query("SELECT * FROM playlist WHERE downloadState = 3 ORDER BY downloadedAt DESC LIMIT :limit OFFSET :offset")
     suspend fun getDownloadedPlaylists(
         limit: Int,
@@ -723,8 +793,130 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
     suspend fun insertLyrics(lyrics: LyricsEntity)
 
+    // The copy itself goes, not only its mark: left as the saved copy, it would come back as the offline
+    // lyrics whenever no source has any.
+    @Query("DELETE FROM lyrics WHERE videoId = :videoId AND pickedFrom IS NOT NULL")
+    suspend fun clearPickedLyrics(videoId: String)
+
+    @Query("DELETE FROM lyrics WHERE videoId = :videoId")
+    suspend fun deleteLyrics(videoId: String)
+
+    @Query("DELETE FROM translated_lyrics WHERE videoId = :videoId")
+    suspend fun deleteTranslatedLyrics(videoId: String)
+
+    @Insert(onConflict = OnConflictStrategy.Companion.IGNORE)
+    suspend fun insertDeletedLyrics(deletedLyrics: DeletedLyricsEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM deleted_lyrics WHERE videoId = :videoId AND provider = :provider AND lyricsId = :lyricsId)")
+    suspend fun isLyricsDeleted(
+        videoId: String,
+        provider: String,
+        lyricsId: String,
+    ): Boolean
+
     @Query("SELECT * FROM lyrics WHERE videoId = :videoId")
     suspend fun getLyrics(videoId: String): LyricsEntity?
+
+    // Downloads paused or failed, waiting for Resume or Retry, oldest first
+    @Query("SELECT * FROM pending_download ORDER BY updatedAt")
+    fun getPendingDownloads(): Flow<List<PendingDownloadEntity>>
+
+    @Query("SELECT * FROM pending_download WHERE reason = :reason ORDER BY updatedAt")
+    suspend fun getPendingDownloadsByReason(reason: Int): List<PendingDownloadEntity>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertPendingDownload(download: PendingDownloadEntity)
+
+    @Query("DELETE FROM pending_download WHERE videoId = :videoId")
+    suspend fun deletePendingDownload(videoId: String)
+
+    @Query("DELETE FROM pending_download WHERE reason = :reason")
+    suspend fun deletePendingDownloadsByReason(reason: Int)
+
+    @Query("DELETE FROM pending_download")
+    suspend fun deleteAllPendingDownloads()
+
+    // Blocked songs and artists, newest first
+    @Query("SELECT * FROM blocked_song ORDER BY blockedAt DESC")
+    fun getBlockedSongs(): Flow<List<BlockedSongEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertBlockedSong(song: BlockedSongEntity)
+
+    @Query("DELETE FROM blocked_song WHERE videoId = :videoId")
+    suspend fun deleteBlockedSong(videoId: String)
+
+    @Query("SELECT * FROM blocked_artist ORDER BY blockedAt DESC")
+    fun getBlockedArtists(): Flow<List<BlockedArtistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertBlockedArtist(artist: BlockedArtistEntity)
+
+    @Query("DELETE FROM blocked_artist WHERE `key` IN (:keys)")
+    suspend fun deleteBlockedArtists(keys: List<String>)
+
+    @Query("SELECT * FROM blocked_artist")
+    suspend fun getBlockedArtistRows(): List<BlockedArtistEntity>
+
+    // The same artist blocked from a credit with an id and from one without is one row, not two.
+    @Transaction
+    suspend fun setArtistBlocked(
+        artist: BlockedArtistEntity,
+        blocked: Boolean,
+    ) {
+        val same = BlockedContent(artists = listOf(BlockedArtist(artist.channelId, artist.name)))
+        val rows = getBlockedArtistRows().filter { it.key == artist.key || same.blocksArtist(it.channelId, it.name) }.map { it.key }
+        if (blocked) insertBlockedArtist(artist)
+        deleteBlockedArtists(if (blocked) rows - artist.key else rows)
+    }
+
+    // Where podcasts and long tracks stopped
+    @Query("SELECT * FROM playback_position")
+    fun getPlaybackPositions(): Flow<List<PlaybackPositionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertPlaybackPosition(position: PlaybackPositionEntity)
+
+    @Query("DELETE FROM playback_position WHERE videoId = :videoId")
+    suspend fun deletePlaybackPosition(videoId: String)
+
+    @Query("DELETE FROM playback_position WHERE videoId NOT IN (SELECT videoId FROM playback_position ORDER BY savedAt DESC LIMIT :limit)")
+    suspend fun keepNewestPlaybackPositions(limit: Int)
+
+    // Songs recognized through the microphone, newest first
+    @Query("SELECT * FROM recognized_song ORDER BY recognizedAt DESC")
+    fun getRecognizedSongs(): Flow<List<RecognizedSongEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertRecognizedSong(song: RecognizedSongEntity)
+
+    @Query("DELETE FROM recognized_song WHERE title = :title AND artist = :artist")
+    suspend fun deleteRecognizedSong(
+        title: String,
+        artist: String,
+    )
+
+    @Query("DELETE FROM recognized_song WHERE rowid NOT IN (SELECT rowid FROM recognized_song ORDER BY recognizedAt DESC LIMIT :limit)")
+    suspend fun keepNewestRecognizedSongs(limit: Int)
+
+    @Query("DELETE FROM recognized_song")
+    suspend fun deleteRecognizedSongs()
+
+    // Equalizer curves the user saved, newest first, and the curve of each output
+    @Query("SELECT * FROM equalizer_preset ORDER BY savedAt DESC")
+    fun getEqualizerPresets(): Flow<List<EqualizerPresetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertEqualizerPreset(preset: EqualizerPresetEntity)
+
+    @Query("DELETE FROM equalizer_preset WHERE name = :name")
+    suspend fun deleteEqualizerPreset(name: String)
+
+    @Query("SELECT * FROM equalizer_output WHERE outputKey = :outputKey")
+    fun getEqualizerOutput(outputKey: String): Flow<EqualizerOutputEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
+    suspend fun insertEqualizerOutput(output: EqualizerOutputEntity)
 
     @RawQuery
     suspend fun raw(supportSQLiteQuery: RoomRawQuery): Int
@@ -800,11 +992,12 @@ interface DatabaseDao {
     @Insert(onConflict = OnConflictStrategy.Companion.REPLACE)
     suspend fun insertPairSongLocalPlaylist(pairSongLocalPlaylist: PairSongLocalPlaylist)
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId LIMIT 1")
+    // Newest row: a song added while an older copy sits in the playlist must get its own row (#2933).
+    @Query("SELECT * FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :localPlaylistId ORDER BY id DESC LIMIT 1")
     suspend fun getPlaylistPairOfSong(
         videoId: String,
         localPlaylistId: Long,
-    ): PairSongLocalPlaylist
+    ): PairSongLocalPlaylist?
 
     @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId ORDER BY position ASC LIMIT :limit OFFSET :offset")
     suspend fun getPlaylistPairSong(
@@ -813,10 +1006,11 @@ interface DatabaseDao {
         offset: Int,
     ): List<PairSongLocalPlaylist>
 
-    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND position in (:positionList)")
-    suspend fun getPlaylistPairSongByListPosition(
+    // Rows come back in table order, not in the order of [rowIds]: the repository restores it.
+    @Query("SELECT * FROM pair_song_local_playlist WHERE playlistId = :playlistId AND id IN (:rowIds)")
+    suspend fun getPlaylistPairSongByRowIds(
         playlistId: Long,
-        positionList: List<Int>,
+        rowIds: List<Int>,
     ): List<PairSongLocalPlaylist>
 
     /**
@@ -959,6 +1153,49 @@ interface DatabaseDao {
         playlistId: Long,
         offset: Int,
     ): List<PairSongLocalPlaylist>
+
+    @Query(
+        "DELETE FROM pair_song_local_playlist WHERE id = :pairId AND playlistId = :playlistId AND songId = :videoId",
+    )
+    suspend fun deletePairSongLocalPlaylistRow(
+        playlistId: Long,
+        videoId: String,
+        pairId: Int,
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM pair_song_local_playlist WHERE playlistId = :playlistId AND songId = :videoId")
+    suspend fun countPairsOfSong(
+        playlistId: Long,
+        videoId: String,
+    ): Int
+
+    /**
+     * Removes exactly the row [pairId] of [videoId], the one the user picked, and keeps `tracks`
+     * holding no more copies of the song than rows are left: every copy once none is left, else one
+     * copy when `tracks` has more than the rows. Copies are matched by count, not by index: moves
+     * rewrite positions only and sync writes `tracks` without duplicates, so the n-th copy in
+     * `tracks` is not the n-th row (#2933).
+     *
+     * @return null when the row no longer exists, else whether it was the song's last copy.
+     */
+    @Transaction
+    suspend fun removePairSongFromLocalPlaylist(
+        playlistId: Long,
+        videoId: String,
+        pairId: Int,
+    ): Boolean? {
+        if (deletePairSongLocalPlaylistRow(playlistId, videoId, pairId) == 0) return null
+        val left = countPairsOfSong(playlistId, videoId)
+        val tracks = getLocalPlaylist(playlistId)?.tracks ?: return left == 0
+        val next =
+            when {
+                left == 0 -> tracks.filterNot { it == videoId }
+                tracks.count { it == videoId } > left -> tracks.toMutableList().apply { removeAt(lastIndexOf(videoId)) }
+                else -> tracks
+            }
+        if (next != tracks) updateLocalPlaylistTracks(next, playlistId)
+        return left == 0
+    }
 
     @Query(
         "DELETE FROM pair_song_local_playlist WHERE songId = :videoId AND playlistId = :playlistId",
@@ -1113,6 +1350,7 @@ interface DatabaseDao {
         albumBrowseId: String?,
         durationSecond: Long,
         listenedSecond: Long,
+        syncId: String? = null,
     ): Long {
         val timestamp = now()
 
@@ -1124,6 +1362,7 @@ interface DatabaseDao {
                     albumBrowseId = albumBrowseId,
                     durationSecond = durationSecond,
                     listenedSecond = listenedSecond,
+                    syncId = syncId,
                 ),
             )
 
@@ -1143,7 +1382,9 @@ interface DatabaseDao {
         return eventId
     }
 
-    @Query("SELECT * FROM playback_event ORDER BY timestamp DESC LIMIT :limit OFFSET :offset")
+    // "Recently played" lists this device's own plays only (deviceId is null on them): plays library
+    // sync brought in from the other device count in Analytics and Wrapped, never here.
+    @Query("SELECT * FROM playback_event WHERE deviceId IS NULL ORDER BY timestamp DESC LIMIT :limit OFFSET :offset")
     suspend fun getPlaybackEventsByOffset(
         offset: Int,
         limit: Int,
@@ -1182,6 +1423,15 @@ interface DatabaseDao {
 
     @Query("DELETE FROM playback_event")
     suspend fun deleteAllPlaybackEvents()
+
+    @Query("DELETE FROM playback_event WHERE videoId IN (:videoIds)")
+    suspend fun deletePlaybackEventsForSongs(videoIds: List<String>)
+
+    @Query("DELETE FROM playback_event WHERE timestamp BETWEEN :startTimestamp AND :endTimestamp")
+    suspend fun deletePlaybackEventsInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    )
 
     /**
      * Artists cached only because they turned up while browsing.
@@ -1478,6 +1728,75 @@ interface DatabaseDao {
         startTimestamp: LocalDateTime,
         endTimestamp: LocalDateTime,
     ): List<PlaybackSample>
+
+    /**
+     * Every song played in the range, with its plays and the genres stored on its row.
+     *
+     * LEFT JOIN, so plays of a song with no row still count in the total; `hasSong` says whether a
+     * row exists for a genre lookup to write to. `genres` goes through the SongGenre converter.
+     */
+    @Query(
+        "SELECT pe.videoId AS videoId, COUNT(*) AS plays, s.videoId IS NOT NULL AS hasSong, s.genres AS genres" +
+            " FROM playback_event pe LEFT JOIN song s ON s.videoId = pe.videoId" +
+            " WHERE pe.timestamp BETWEEN :startTimestamp AND :endTimestamp" +
+            " GROUP BY pe.videoId ORDER BY plays DESC",
+    )
+    suspend fun getSongPlaysWithGenresInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): List<SongPlaysGenres>
+
+    /** One artist's plays, listened seconds and first play, on every device. */
+    @Query(
+        "SELECT COUNT(*) AS plays, COALESCE(SUM(pe.listenedSecond), 0) AS seconds, MIN(ea.timestamp) AS firstPlayed" +
+            " FROM event_artist ea JOIN playback_event pe ON pe.eventId = ea.eventId" +
+            " WHERE ea.channelId = :channelId",
+    )
+    fun getArtistListening(channelId: String): Flow<ArtistListening>
+
+    /** One artist's most played song; null when none was played. */
+    @Query(
+        "SELECT pe.videoId AS videoId, COUNT(*) AS playCount, SUM(pe.listenedSecond) AS totalListeningTime" +
+            " FROM event_artist ea JOIN playback_event pe ON pe.eventId = ea.eventId" +
+            " WHERE ea.channelId = :channelId" +
+            " GROUP BY pe.videoId ORDER BY playCount DESC LIMIT 1",
+    )
+    fun getArtistTopSong(channelId: String): Flow<TopPlayedTracks?>
+
+    /**
+     * Every play on this device since [from], for the Smart downloads score. Plays synced from another
+     * device are left out: downloads belong to each device, and what is played there must not decide
+     * what is downloaded here.
+     */
+    @Query(
+        "SELECT videoId, timestamp, durationSecond, listenedSecond FROM playback_event " +
+            "WHERE timestamp >= :from AND deviceId IS NULL",
+    )
+    suspend fun getSongPlaysSince(from: LocalDateTime): List<SongPlaySample>
+
+    /**
+     * Every play in the span, oldest first, from every device as the rest of Analytics counts them:
+     * the listening calendar and the milestones read the day, the minutes and the song off these.
+     */
+    @Query(
+        "SELECT videoId, timestamp, durationSecond, listenedSecond FROM playback_event" +
+            " WHERE timestamp BETWEEN :startTimestamp AND :endTimestamp ORDER BY timestamp",
+    )
+    suspend fun getSongPlaysInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): List<SongPlaySample>
+
+    /** When each artist was first played in the span, earliest first. Blank credits are left out. */
+    @Query(
+        "SELECT channelId, MIN(timestamp) AS timestamp FROM event_artist" +
+            " WHERE timestamp BETWEEN :startTimestamp AND :endTimestamp AND channelId != ''" +
+            " GROUP BY channelId ORDER BY MIN(timestamp)",
+    )
+    suspend fun getArtistFirstPlaysInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): List<ArtistFirstPlay>
 
     @Query(
         "SELECT COUNT(DISTINCT videoId) FROM playback_event" +

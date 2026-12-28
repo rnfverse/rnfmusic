@@ -66,18 +66,29 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.rnfverse.rnfmusic.ui.icon.Add
+import com.rnfverse.rnfmusic.ui.navigation.destination.library.LocalSongsDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.library.RnfMixDestination
+import com.rnfverse.rnfmusic.ui.screen.library.LocalSongsCard
 import com.rnfverse.common.LibraryChipType
+import com.rnfverse.domain.utils.Telemetry
 import com.rnfverse.domain.data.entities.SongEntity
 import com.rnfverse.domain.data.model.taste.TasteProfile
 import com.rnfverse.domain.utils.LocalResource
 import com.rnfverse.logger.Logger
 import com.rnfverse.rnfmusic.Platform
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
+import com.rnfverse.rnfmusic.expect.ui.layerBackdrop
+import com.rnfverse.rnfmusic.expect.ui.rememberBackdrop
 import com.rnfverse.rnfmusic.extension.copy
 import com.rnfverse.rnfmusic.extension.isScrollingUp
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.AddToPlaylistModalBottomSheet
 import com.rnfverse.rnfmusic.ui.component.Chip
+import com.rnfverse.rnfmusic.ui.component.CreateLocalPlaylistSheet
 import com.rnfverse.rnfmusic.ui.component.EndOfPage
 import com.rnfverse.rnfmusic.ui.component.GridLibraryPlaylist
 import com.rnfverse.rnfmusic.ui.component.LibraryItem
@@ -96,6 +107,7 @@ import com.rnfverse.rnfmusic.ui.icon.PeopleAlt
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.ListenTogetherDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.SettingsDestination
+import com.rnfverse.rnfmusic.ui.theme.LocalLiquidGlassEnabled
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.LibraryViewModel
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
@@ -131,6 +143,7 @@ import rnfmusic.composeapp.generated.resources.playlist_name
 import rnfmusic.composeapp.generated.resources.playlist_name_cannot_be_empty
 import rnfmusic.composeapp.generated.resources.rnfmusic_charts
 import rnfmusic.composeapp.generated.resources.wrapped
+import rnfmusic.composeapp.generated.resources.local_songs_chip
 import rnfmusic.composeapp.generated.resources.your_library
 import rnfmusic.composeapp.generated.resources.your_playlists
 import rnfmusic.composeapp.generated.resources.your_youtube_playlists
@@ -161,6 +174,16 @@ fun LibraryScreen(
     val chartPlaylists by viewModel.chartPlaylists.collectAsStateWithLifecycle()
     val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
     val libraryOverview by viewModel.libraryOverview.collectAsStateWithLifecycle()
+    val cachedPreview by viewModel.cachedPreview.collectAsStateWithLifecycle()
+    // The player cache is no table to observe, so the Cached card is read again each time the
+    // screen is shown — coming back from the list after removing a song included.
+    if (getPlatform() == Platform.Android) {
+        LaunchedEffect(Unit) { viewModel.refreshCachedPreview() }
+    }
+    val replayMixPreview by viewModel.replayMixPreview.collectAsStateWithLifecycle()
+    LaunchedEffect(localTrackingEnabled) {
+        if (localTrackingEnabled) viewModel.refreshReplayMixPreview()
+    }
 
     val selectionState = rememberSongSelectionState()
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
@@ -168,6 +191,9 @@ fun LibraryScreen(
     // Held here rather than inside the list item, so the sheet does not close if its card scrolls
     // out of composition behind it.
     var sharingTaste by remember { mutableStateOf<TasteProfile?>(null) }
+    var showRnfMix by rememberSaveable { mutableStateOf(false) }
+    val localSongsViewModel: com.rnfverse.rnfmusic.viewModel.LocalSongsViewModel = koinViewModel()
+    val localSongsPicker = com.rnfverse.rnfmusic.expect.ui.localSongsPicker { localSongsViewModel.addUris(it) }
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
     val accountThumbnail by viewModel.accountThumbnail.collectAsStateWithLifecycle()
@@ -186,6 +212,8 @@ fun LibraryScreen(
 
     val chipRowState = rememberScrollState()
     val currentFilter by viewModel.currentScreen.collectAsStateWithLifecycle()
+    // "Your Local Songs" is a tab of the Library like the others; this says whether it is the one showing.
+    var showLocalSongs by rememberSaveable { mutableStateOf(false) }
     // A chip asked for by a deep link (rnfmusic://library?tab=…), applied once and cleared.
     val libraryTabRequest by sharedViewModel.libraryTabRequest.collectAsStateWithLifecycle()
     LaunchedEffect(libraryTabRequest) {
@@ -196,6 +224,7 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(currentFilter) {
+        Telemetry.event("library_tab", "tab" to currentFilter.toStringValue())
         when (currentFilter) {
             LibraryChipType.YOUTUBE_MUSIC_PLAYLIST -> {
                 if (youTubePlaylist.data.isNullOrEmpty()) {
@@ -243,11 +272,18 @@ fun LibraryScreen(
         }
     }
 
+    // The floating chip row refracts the page scrolling under it, so the page is the glass source and
+    // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
+    val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
     Crossfade(
-        modifier = Modifier.hazeSource(hazeState),
+        modifier = Modifier.then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
         targetState = currentFilter,
     ) { filter ->
-        when (filter) {
+        if (showLocalSongs) {
+            // Starts below the title and chip row, like every other tab (they pass innerPadding.copy(top = topAppBarHeight));
+            // plain innerPadding put the Add button and the Local Songs header behind that bar.
+            LocalSongsInline(innerPadding.copy(top = topAppBarHeight))
+        } else when (filter) {
             LibraryChipType.YOUR_LIBRARY -> {
                 val state = rememberLazyListState()
                 val isScrollingUp by state.isScrollingUp()
@@ -285,7 +321,14 @@ fun LibraryScreen(
                         state = state,
                     ) {
                         item {
-                            LibraryTilingBox(navController, libraryOverview)
+                            // Replay Mix is ranked from playback_event, which local tracking fills.
+                            LibraryTilingBox(
+                                navController,
+                                libraryOverview,
+                                cachedPreview,
+                                replayMix = replayMixPreview,
+                                showReplayMix = localTrackingEnabled,
+                            )
                         }
 
                         // The reading is drawn from playback_event, so the card follows the same
@@ -303,6 +346,13 @@ fun LibraryScreen(
                                     )
                                 }
                             }
+                        }
+
+                        item(key = "rnf_tiles") {
+                            com.rnfverse.rnfmusic.ui.component.RnfTilesRow(
+                                onOpenRnfMix = { navController.navigate(RnfMixDestination) },
+                                onOpenAnalytics = { navController.navigate(com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination) },
+                            )
                         }
 
                         if (!listCanvasSong.data.isNullOrEmpty()) {
@@ -338,6 +388,10 @@ fun LibraryScreen(
                             EndOfPage()
                         }
                     }
+                    VerticalScrollBar(
+                        scrollState = state,
+                        modifier = Modifier.padding(top = topAppBarHeight, bottom = DesktopMiniPlayerClearance),
+                    )
                 }
             }
 
@@ -437,81 +491,10 @@ fun LibraryScreen(
     }
     val coroutineScope = rememberCoroutineScope()
     if (showAddSheet) {
-        var newTitle by remember { mutableStateOf("") }
-        val showAddSheetState =
-            rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-            )
-        val hideEditTitleBottomSheet: () -> Unit =
-            {
-                coroutineScope.launch {
-                    showAddSheetState.hide()
-                    showAddSheet = false
-                }
-            }
-        ModalBottomSheet(
-            onDismissRequest = { showAddSheet = false },
-            sheetState = showAddSheetState,
-            containerColor = Color.Transparent,
-            contentColor = Color.Transparent,
-            dragHandle = null,
-            scrimColor = Color.Black.copy(alpha = .5f),
-        ) {
-            Card(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight(),
-                shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
-                colors = CardDefaults.cardColors().copy(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Card(
-                        modifier =
-                            Modifier
-                                .width(60.dp)
-                                .height(4.dp),
-                        colors =
-                            CardDefaults.cardColors().copy(
-                                containerColor = MaterialTheme.colorScheme.outline,
-                            ),
-                        shape = RoundedCornerShape(50),
-                    ) {}
-                    Spacer(modifier = Modifier.height(5.dp))
-                    OutlinedTextField(
-                        value = newTitle,
-                        onValueChange = { s -> newTitle = s },
-                        label = {
-                            Text(text = stringResource(Res.string.playlist_name))
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                    )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    TextButton(
-                        onClick = {
-                            if (newTitle.isBlank()) {
-                                viewModel.makeToast(runBlocking { getString(Res.string.playlist_name_cannot_be_empty) })
-                            } else {
-                                viewModel.createPlaylist(newTitle)
-                                hideEditTitleBottomSheet()
-                            }
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.CenterHorizontally),
-                    ) {
-                        Text(text = stringResource(Res.string.create))
-                    }
-                }
-            }
-        }
+        CreateLocalPlaylistSheet(
+            onDismiss = { showAddSheet = false },
+            onCreate = viewModel::createPlaylist,
+        )
     }
     Column(
         Modifier
@@ -556,10 +539,15 @@ fun LibraryScreen(
                     )
                 }
             },
-            // The Library bar had no actions slot at all — added for the Listen Together entry,
-            // which the design canvas puts on Home AND Library.
+            // The plus adds songs from the phone (opens the file chooser), as in the design.
             actions = {
-                ListenTogetherIconButton { navController.navigate(ListenTogetherDestination) }
+                androidx.compose.material3.IconButton(onClick = { localSongsPicker.launch() }) {
+                    androidx.compose.material3.Icon(
+                        SimpIcons.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
             },
         )
         AnimatedVisibility(visible = selectionState.isActive) {
@@ -586,6 +574,8 @@ fun LibraryScreen(
         Row(
             modifier =
                 Modifier
+                    // A mouse drags the row on Desktop, as Home's chip row does.
+                    .mouseDragScroll(chipRowState)
                     .horizontalScroll(chipRowState)
                     .padding(horizontal = 15.dp)
                     .padding(bottom = 8.dp)
@@ -607,7 +597,7 @@ fun LibraryScreen(
                 }
                 Chip(
                     isAnimated = false,
-                    isSelected = type == currentFilter,
+                    isSelected = type == currentFilter && !showLocalSongs,
                     text =
                         when (type) {
                             LibraryChipType.YOUR_LIBRARY -> stringResource(Res.string.your_library)
@@ -620,9 +610,18 @@ fun LibraryScreen(
                             LibraryChipType.CHART -> stringResource(Res.string.rnfmusic_charts)
                             LibraryChipType.WRAPPED -> stringResource(Res.string.wrapped)
                         },
+                    backdrop = chipBackdrop,
                 ) {
+                    showLocalSongs = false
                     viewModel.setCurrentScreen(type)
                 }
+            }
+            Chip(
+                isAnimated = false,
+                isSelected = showLocalSongs,
+                text = stringResource(Res.string.local_songs_chip),
+            ) {
+                showLocalSongs = true
             }
         }
         if (showSelectionSheet) {

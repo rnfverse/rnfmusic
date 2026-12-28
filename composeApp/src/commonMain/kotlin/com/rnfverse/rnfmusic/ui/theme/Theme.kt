@@ -1,6 +1,7 @@
 package com.rnfverse.rnfmusic.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
@@ -15,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
 import com.rnfverse.domain.manager.DataStoreManager
@@ -54,6 +56,12 @@ private val LightAppColors =
 
 val LocalAppColors = staticCompositionLocalOf { DarkAppColors }
 
+/** The app colours for a dark or light page; lets a nested theme (Home's Retro look) provide its own. */
+fun appColorsFor(dark: Boolean): AppColors = if (dark) DarkAppColors else LightAppColors
+
+/** The one corner every rounded artwork takes — covers, thumbnails, sleeves — as Spotify's 4dp. */
+val ArtworkShape = RoundedCornerShape(4.dp)
+
 /** True in dark theme. Provided by [AppTheme] so platform glass (blur/tint) can adapt reliably. */
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 
@@ -67,10 +75,39 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
 /**
+ * Whether long text may scroll ([com.rnfverse.rnfmusic.extension.titleMarquee]). Provided by
+ * [AppTheme] from the "Scroll long text" setting, and by the Desktop mini player window, which sits
+ * outside it; true elsewhere, which is today's behaviour.
+ */
+val LocalTitleMarquee = staticCompositionLocalOf { true }
+
+/**
+ * Whether text uses the device's font instead of Poppins ([fontFamily]). Provided by [AppTheme] from the
+ * "Use system font" setting, and by the Desktop mini player window, which sits outside it; false elsewhere.
+ */
+val LocalSystemFont = staticCompositionLocalOf { false }
+
+/** Whether the AMOLED theme is on: pure black pages, which the Desktop panels follow too ([desktopPanelDark]). */
+val LocalIsAmoled = staticCompositionLocalOf { false }
+
+/**
  * The dark scheme to use for immersive screens while the app itself is on the light theme.
  * Provided by [AppTheme], consumed by [ForceDarkContent]; null only outside of [AppTheme].
  */
 val LocalForcedDarkColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
+
+/**
+ * The app's own scheme and light/dark, as [AppTheme] resolved them, so [SheetTheme] can give a sheet
+ * the app theme back inside a [ForceDarkContent] screen. Null/true only outside of [AppTheme].
+ */
+val LocalAppColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
+val LocalAppIsDark = staticCompositionLocalOf { true }
+
+/**
+ * True inside a sheet that [SheetTheme] took out of a [ForceDarkContent] screen: the sheet follows the
+ * app theme while the page behind it stays dark, which the sheet's glass has to account for.
+ */
+val LocalSheetOverDarkScreen = staticCompositionLocalOf { false }
 
 /** Parses "RRGGBB" or "AARRGGBB" (optionally "#"-prefixed) into a [Color]; null if malformed. */
 fun parseThemeColorHex(hex: String): Color? {
@@ -90,8 +127,8 @@ fun parseThemeColorHex(hex: String): Color? {
  * the Material 3 stance) rather than pure white: a full-bleed #FFFFFF expanse glares on a large
  * desktop window, and even Apple — who pins systemBackground to white — puts #F2F2F7 behind
  * list pages. Pure white is kept for surfaceBright/surfaceContainerLowest so cards and sheets
- * still have a brighter-than-page tier to lift onto. Dark stays pure-black AMOLED: black does
- * not glare and saves OLED.
+ * still have a brighter-than-page tier to lift onto. Dark keeps the generated neutrals (a tone-6
+ * page), not AMOLED pure black.
  */
 private fun ColorScheme.withNeutralLightSurfaces(): ColorScheme =
     copy(
@@ -122,14 +159,20 @@ fun AppTheme(
     themeColorSource: String = DataStoreManager.THEME_COLOR_DEFAULT,
     customThemeColor: Color? = null,
     liquidGlassEnabled: Boolean = true,
+    titleMarquee: Boolean = true,
+    systemFont: Boolean = false,
+    textSize: TextSize = TextSize.DEFAULT,
     content:
         @Composable()
         () -> Unit,
 ) {
     val isDark = isDarkTheme(themeMode)
+    val isAmoled = themeMode == DataStoreManager.THEME_MODE_AMOLED
     val wallpaperScheme =
         if (themeColorSource == DataStoreManager.THEME_COLOR_WALLPAPER) {
-            platformDynamicColorScheme(isDark)
+            platformDynamicColorScheme(isDark)?.let { scheme ->
+                if (isAmoled) scheme.copy(background = Color.Black, surface = Color.Black) else scheme
+            }
         } else {
             null
         }
@@ -139,14 +182,15 @@ fun AppTheme(
         } else {
             seed
         }
-    // Symmetric base: dark pins background/surface to pure black via isAmoled; light pins them to
-    // pure white with a neutral-grey ramp (the seed otherwise tints the light neutrals warm/cream).
+    // Light pins the neutrals to a neutral-grey ramp (the seed otherwise tints them warm/cream);
+    // dark keeps the generated neutrals as they are.
     val colorScheme =
         wallpaperScheme
             ?: rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = isDark,
-                isAmoled = isDark,
+                // AMOLED theme: MaterialKolor pins background/surface to #000 and onBackground/onSurface to #FFF.
+                isAmoled = isAmoled,
                 style = PaletteStyle.TonalSpot,
                 modifyColorScheme = { cs -> if (isDark) cs else cs.withNeutralLightSurfaces() },
             )
@@ -159,26 +203,32 @@ fun AppTheme(
             rememberDynamicColorScheme(
                 seedColor = seedColor,
                 isDark = true,
-                isAmoled = true,
                 style = PaletteStyle.TonalSpot,
             )
         }
     SystemBarAppearanceEffect(isDark)
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        content = {
-            CompositionLocalProvider(
-                LocalRippleConfiguration provides SoftRippleConfiguration,
-                LocalContentColor provides colorScheme.onSurfaceVariant,
-                LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
-                LocalIsDarkTheme provides isDark,
-                LocalForcedDarkColorScheme provides forcedDarkScheme,
-                LocalLiquidGlassEnabled provides liquidGlassEnabled,
-                content = content,
-            )
-        },
-        typography = typo(colorScheme),
-    )
+    // Provided outside the theme: typo() below reads them while building the theme's typography.
+    CompositionLocalProvider(LocalSystemFont provides systemFont, LocalTextScale provides textSize.scale) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            content = {
+                CompositionLocalProvider(
+                    LocalRippleConfiguration provides SoftRippleConfiguration,
+                    LocalContentColor provides colorScheme.onSurfaceVariant,
+                    LocalAppColors provides if (isDark) DarkAppColors else LightAppColors,
+                    LocalIsDarkTheme provides isDark,
+                    LocalForcedDarkColorScheme provides forcedDarkScheme,
+                    LocalAppColorScheme provides colorScheme,
+                    LocalAppIsDark provides isDark,
+                    LocalLiquidGlassEnabled provides liquidGlassEnabled,
+                    LocalTitleMarquee provides titleMarquee,
+                    LocalIsAmoled provides isAmoled,
+                    content = content,
+                )
+            },
+            typography = typo(colorScheme),
+        )
+    }
 }
 
 /**
@@ -248,16 +298,53 @@ fun ForceDarkContent(content: @Composable () -> Unit) {
 }
 
 /**
+ * Gives a sheet the app theme back. Sheets follow the app theme on every platform, even when the
+ * screen that opened them is forced dark ([ForceDarkContent]: Now Playing, Artist, Album, Playlist…);
+ * without this they inherit the forced scheme, because a sheet keeps its caller's CompositionLocals.
+ * Dialogs opened from a sheet take it too. Outside a forced-dark screen, and nested in another
+ * [SheetTheme], it changes nothing.
+ *
+ * [com.rnfverse.rnfmusic.ui.component.SheetSurface] applies it to its content. A sheet that reads the
+ * theme outside that content (a colour taken before the sheet opens, a full-screen sheet without a
+ * SheetSurface, a dialog declared beside the sheet) wraps that part itself.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SheetTheme(content: @Composable () -> Unit) {
+    val appScheme = LocalAppColorScheme.current
+    if (!LocalForceDarkText.current || appScheme == null) {
+        content()
+        return
+    }
+    val appIsDark = LocalAppIsDark.current
+    MaterialExpressiveTheme(
+        colorScheme = appScheme,
+        content = {
+            CompositionLocalProvider(
+                LocalForceDarkText provides false,
+                LocalSheetOverDarkScreen provides true,
+                LocalIsDarkTheme provides appIsDark,
+                LocalContentColor provides appScheme.onSurfaceVariant,
+                LocalAppColors provides if (appIsDark) DarkAppColors else LightAppColors,
+                content = content,
+            )
+        },
+        typography = typo(appScheme, forceDark = false),
+    )
+}
+
+/**
  * Resolves the stored theme mode to a plain boolean.
  *
- * Pulled out of [AppTheme] so chrome living *outside* it can ask the same question — the desktop
- * title bar is drawn before AppTheme is entered, so it has no MaterialTheme to read and would
- * otherwise need its own copy of this `when`.
+ * Pulled out of [AppTheme] so chrome living *outside* it can ask the same question — DesktopApp
+ * themes the macOS system title bar before AppTheme is entered, so it has no MaterialTheme to read
+ * and would otherwise need its own copy of this `when`.
  */
 @Composable
 fun isDarkTheme(themeMode: String): Boolean =
     when (themeMode) {
         DataStoreManager.THEME_MODE_LIGHT -> false
         DataStoreManager.THEME_MODE_SYSTEM -> isSystemInDarkTheme()
+        DataStoreManager.THEME_MODE_AMOLED -> true
         else -> true
     }

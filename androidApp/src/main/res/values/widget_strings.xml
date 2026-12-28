@@ -9,6 +9,10 @@
     <string name="widget_turntable_description">Album art with play and skip</string>
     <string name="widget_playlists_label">Playlists</string>
     <string name="widget_playlists_description">Now playing with controls, over your recently added</string>
+    <string name="widget_time_label">Listening time</string>
+    <string name="widget_time_description">How long you listened today, and the last 7 days</string>
+    <string name="widget_time_today">today</string>
+    <string name="widget_time_average">Daily average</string>
     <string name="widget_insights_label">Listening insights</string>
     <string name="widget_insights_description">Listening time, play count and your 30-day top songs and artists</string>
     <string name="widget_insights_time">listening time</string>
@@ -16,4 +20,5 @@
     <string name="widget_insights_top_songs">Top songs · 30 days</string>
     <string name="widget_insights_top_artists">Top artists · 30 days</string>
     <string name="widget_recently_added">Recently added</string>
+    <string name="qs_tile_recognize_song">Recognize song</string>
 </resources>

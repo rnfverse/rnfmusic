@@ -51,6 +51,7 @@ import com.rnfverse.rnfmusic.expect.ui.PlatformBackdrop
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.HomeDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.library.RnfMixDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.MixForYouDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.search.SearchDestination
 import com.rnfverse.rnfmusic.ui.screen.MiniPlayer
@@ -107,21 +108,10 @@ actual fun LiquidGlassAppBottomNavigationBar(
 
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val bottomNavScreens =
-        listOfNotNull(
-            BottomNavScreen.Home,
-            BottomNavScreen.MixForYou.takeIf { showMixForYouTab },
-            BottomNavScreen.Analytics.takeIf { showAnalyticsTab },
-            BottomNavScreen.Library,
-            BottomNavScreen.Search,
-        )
+        dockTabs(showAnalyticsTab, showMixForYouTab)
     // Tabs shown in the sliding bar (Apple Music style); Search lives in its own FAB.
     val barTabs =
-        listOfNotNull(
-            BottomNavScreen.Home,
-            BottomNavScreen.MixForYou.takeIf { showMixForYouTab },
-            BottomNavScreen.Analytics.takeIf { showAnalyticsTab },
-            BottomNavScreen.Library,
-        )
+        dockTabs(showAnalyticsTab, showMixForYouTab).filter { it != BottomNavScreen.Search }
     var selectedIndex by rememberSaveable {
         mutableIntStateOf(
             when (startDestination) {
@@ -130,6 +120,7 @@ actual fun LiquidGlassAppBottomNavigationBar(
                 is LibraryDestination -> BottomNavScreen.Library.ordinal
                 is AnalyticsDestination -> BottomNavScreen.Analytics.ordinal
                 is MixForYouDestination -> BottomNavScreen.MixForYou.ordinal
+                is RnfMixDestination -> BottomNavScreen.RnfMix.ordinal
                 else -> BottomNavScreen.Home.ordinal // Default to Home if not recognized
             },
         )
@@ -142,6 +133,11 @@ actual fun LiquidGlassAppBottomNavigationBar(
             (!showMixForYouTab && selectedIndex == BottomNavScreen.MixForYou.ordinal)
         ) {
             selectedIndex = BottomNavScreen.Home.ordinal
+        }
+    }
+    LaunchedEffect(bottomNavScreens.map { it.ordinal }) {
+        if (bottomNavScreens.none { it.ordinal == selectedIndex }) {
+            selectedIndex = bottomNavScreens.first().ordinal
         }
     }
     var isExpanded by rememberSaveable {

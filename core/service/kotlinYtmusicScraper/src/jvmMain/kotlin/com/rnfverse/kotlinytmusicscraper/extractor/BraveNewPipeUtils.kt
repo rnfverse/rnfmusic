@@ -2,6 +2,7 @@ package com.rnfverse.kotlinytmusicscraper.extractor
 
 import com.rnfverse.common.ITAG
 import com.rnfverse.kotlinytmusicscraper.models.YouTubeClient
+import com.rnfverse.ktorext.network.applyAppNetwork
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.downloader.Downloader
@@ -21,6 +22,7 @@ internal fun List<Pair<Int, String>>.hasRequiredItags(): Boolean {
 private val streamHealthCheckClient: OkHttpClient by lazy {
     OkHttpClient
         .Builder()
+        .applyAppNetwork()
         .build()
 }
 
@@ -51,6 +53,7 @@ class BraveNewPipeDownloaderImpl(
     private val client =
         OkHttpClient
             .Builder()
+            .applyAppNetwork()
             .proxy(proxy)
             .build()
 

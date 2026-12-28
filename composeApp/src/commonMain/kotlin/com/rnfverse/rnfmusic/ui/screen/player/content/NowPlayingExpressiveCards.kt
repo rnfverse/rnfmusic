@@ -10,7 +10,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
@@ -81,8 +81,11 @@ import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.ui.MediaPlayerView
 import com.rnfverse.rnfmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.rnfverse.rnfmusic.expect.ui.toImageBitmap
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.extension.parseTimestampToMilliseconds
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
 import com.rnfverse.rnfmusic.extension.smoothScrimBrush
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.AIBadge
 import com.rnfverse.rnfmusic.ui.component.DescriptionView
@@ -113,14 +116,18 @@ import org.jetbrains.compose.resources.stringResource
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.artists
 import rnfmusic.composeapp.generated.resources.description
+import rnfmusic.composeapp.generated.resources.kugou
 import rnfmusic.composeapp.generated.resources.like_and_dislike
 import rnfmusic.composeapp.generated.resources.line_synced
+import rnfmusic.composeapp.generated.resources.lrc_red
 import rnfmusic.composeapp.generated.resources.lyrics
 import rnfmusic.composeapp.generated.resources.lyrics_offset
+import rnfmusic.composeapp.generated.resources.lyrics_provided_by
 import rnfmusic.composeapp.generated.resources.lyrics_provider_betterlyrics
 import rnfmusic.composeapp.generated.resources.lyrics_provider_lrc
 import rnfmusic.composeapp.generated.resources.lyrics_provider_rnfmusic
 import rnfmusic.composeapp.generated.resources.lyrics_provider_youtube
+import rnfmusic.composeapp.generated.resources.netease
 import rnfmusic.composeapp.generated.resources.offline_mode
 import rnfmusic.composeapp.generated.resources.published_at
 import rnfmusic.composeapp.generated.resources.rate_lyrics
@@ -431,59 +438,61 @@ internal fun ExpressiveArtworkCardPage(
                                                     tint = Color.White,
                                                 )
                                             }
-                                            Row(
-                                                Modifier
-                                                    .align(Alignment.Center)
-                                                    .fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                            ) {
-                                                FilledTonalIconButton(
-                                                    colors =
-                                                        IconButtonDefaults.iconButtonColors().copy(
-                                                            containerColor = Color.Transparent,
-                                                        ),
-                                                    modifier =
-                                                        Modifier
-                                                            .size(48.dp)
-                                                            .aspectRatio(1f)
-                                                            .clip(CircleShape),
-                                                    onClick = {
-                                                        actions.onUIEvent(UIEvent.Backward)
-                                                    },
+                                            LeftToRight {
+                                                Row(
+                                                    Modifier
+                                                        .align(Alignment.Center)
+                                                        .fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceEvenly,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = SimpIcons.Replay5,
-                                                        tint = Color.White,
-                                                        contentDescription = "",
+                                                    FilledTonalIconButton(
+                                                        colors =
+                                                            IconButtonDefaults.iconButtonColors().copy(
+                                                                containerColor = Color.Transparent,
+                                                            ),
                                                         modifier =
                                                             Modifier
-                                                                .size(36.dp)
-                                                                .alpha(0.8f),
-                                                    )
-                                                }
-                                                FilledTonalIconButton(
-                                                    colors =
-                                                        IconButtonDefaults.iconButtonColors().copy(
-                                                            containerColor = Color.Transparent,
-                                                        ),
-                                                    modifier =
-                                                        Modifier
-                                                            .size(48.dp)
-                                                            .aspectRatio(1f)
-                                                            .clip(CircleShape),
-                                                    onClick = {
-                                                        actions.onUIEvent(UIEvent.Forward)
-                                                    },
-                                                ) {
-                                                    Icon(
-                                                        imageVector = SimpIcons.Forward5,
-                                                        tint = Color.White,
-                                                        contentDescription = "",
+                                                                .size(48.dp)
+                                                                .aspectRatio(1f)
+                                                                .clip(CircleShape),
+                                                        onClick = {
+                                                            actions.onUIEvent(UIEvent.Backward)
+                                                        },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SimpIcons.Replay5,
+                                                            tint = Color.White,
+                                                            contentDescription = "",
+                                                            modifier =
+                                                                Modifier
+                                                                    .size(36.dp)
+                                                                    .alpha(0.8f),
+                                                        )
+                                                    }
+                                                    FilledTonalIconButton(
+                                                        colors =
+                                                            IconButtonDefaults.iconButtonColors().copy(
+                                                                containerColor = Color.Transparent,
+                                                            ),
                                                         modifier =
                                                             Modifier
-                                                                .size(36.dp)
-                                                                .alpha(0.8f),
-                                                    )
+                                                                .size(48.dp)
+                                                                .aspectRatio(1f)
+                                                                .clip(CircleShape),
+                                                        onClick = {
+                                                            actions.onUIEvent(UIEvent.Forward)
+                                                        },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SimpIcons.Forward5,
+                                                            tint = Color.White,
+                                                            contentDescription = "",
+                                                            modifier =
+                                                                Modifier
+                                                                    .size(36.dp)
+                                                                    .alpha(0.8f),
+                                                        )
+                                                    }
                                                 }
                                             }
                                             if (state.screenData.lyricsData != null) {
@@ -726,6 +735,18 @@ internal fun ExpressiveBelowTheFold(
                                         stringResource(Res.string.lyrics_provider_betterlyrics)
                                     }
 
+                                    LyricsProvider.LRC_RED -> {
+                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.lrc_red))
+                                    }
+
+                                    LyricsProvider.KUGOU -> {
+                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.kugou))
+                                    }
+
+                                    LyricsProvider.NETEASE -> {
+                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.netease))
+                                    }
+
                                     else -> {
                                         ""
                                     }
@@ -769,8 +790,8 @@ internal fun ExpressiveBelowTheFold(
                                     .diskCacheKey(thumb)
                                     .crossfade(550)
                                     .build(),
-                            placeholder = rememberHolderPainter(isVideo = true),
-                            error = rememberHolderPainter(isVideo = true),
+                            placeholder = rememberHolderPainter(),
+                            error = rememberHolderPainter(),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -843,7 +864,7 @@ internal fun ExpressiveBelowTheFold(
                         text =
                             stringResource(
                                 Res.string.view_count,
-                                "%,d".format(state.screenData.songInfoData?.viewCount),
+                                com.rnfverse.rnfmusic.extension.formatGroupedNumber(state.screenData.songInfoData?.viewCount),
                             ),
                         style = typo().labelMedium,
                         color = Color.White,
@@ -973,12 +994,17 @@ internal fun ExpressiveCollapsedToolbar(
                                         .fillMaxWidth()
                                         .wrapContentHeight(
                                             align = Alignment.CenterVertically,
-                                        ).basicMarquee(
+                                        ).titleMarquee(
                                             iterations = Int.MAX_VALUE,
                                             animationMode = MarqueeAnimationMode.Immediately,
                                         ).focusable(),
                             )
-                            LazyRow(verticalAlignment = Alignment.CenterVertically) {
+                            val artistRowState = rememberLazyListState()
+                            LazyRow(
+                                modifier = Modifier.mouseDragScroll(artistRowState),
+                                state = artistRowState,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 item {
                                     AnimatedVisibility(visible = state.screenData.isExplicit) {
                                         ExplicitBadge(
@@ -1001,7 +1027,7 @@ internal fun ExpressiveCollapsedToolbar(
                                                 .fillMaxWidth()
                                                 .wrapContentHeight(
                                                     align = Alignment.CenterVertically,
-                                                ).basicMarquee(
+                                                ).titleMarquee(
                                                     iterations = Int.MAX_VALUE,
                                                     animationMode = MarqueeAnimationMode.Immediately,
                                                 ).focusable(),
@@ -1041,21 +1067,23 @@ internal fun ExpressiveCollapsedToolbar(
                             .wrapContentSize(Alignment.Center)
                             .align(Alignment.BottomCenter),
                 ) {
-                    LinearProgressIndicator(
-                        progress = { state.timelineState.current.toFloat() / state.timelineState.total },
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(
-                                    color = Color.Transparent,
-                                    shape = RoundedCornerShape(4.dp),
-                                ),
-                        color = colorScheme.primary,
-                        trackColor = colorScheme.surfaceContainerHighest,
-                        strokeCap = StrokeCap.Round,
-                        drawStopIndicator = {},
-                    )
+                    LeftToRight {
+                        LinearProgressIndicator(
+                            progress = { state.timelineState.current.toFloat() / state.timelineState.total },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(
+                                        color = Color.Transparent,
+                                        shape = RoundedCornerShape(4.dp),
+                                    ),
+                            color = colorScheme.primary,
+                            trackColor = colorScheme.surfaceContainerHighest,
+                            strokeCap = StrokeCap.Round,
+                            drawStopIndicator = {},
+                        )
+                    }
                 }
             }
         }

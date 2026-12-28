@@ -1,7 +1,9 @@
 package com.rnfverse.rnfmusic.ui.screen.home.wrapped
 
+import com.rnfverse.ktorext.getEngine
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,6 +31,7 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,13 +40,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -52,6 +55,7 @@ import com.kmpalette.rememberDominantColorState
 import com.kyant.backdrop.highlight.Highlight
 import com.materialkolor.PaletteStyle
 import com.materialkolor.rememberDynamicColorScheme
+import com.rnfverse.domain.utils.Telemetry
 import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.saveImageToDevice
 import com.rnfverse.rnfmusic.expect.shareImage
@@ -60,6 +64,7 @@ import com.rnfverse.rnfmusic.expect.ui.layerBackdrop
 import com.rnfverse.rnfmusic.expect.ui.rememberBackdrop
 import com.rnfverse.rnfmusic.expect.ui.rememberSaveImagePermission
 import com.rnfverse.rnfmusic.expect.ui.toPngByteArray
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
 import com.rnfverse.rnfmusic.ui.component.LiquidGlassIconButton
@@ -81,13 +86,14 @@ import com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards.WrappedTopAlbumsCard
 import com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards.WrappedTopArtistsCard
 import com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards.WrappedTopTracksCard
 import com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards.WrappedTypeCard
+import com.rnfverse.rnfmusic.ui.theme.LocalTextScale
 import com.rnfverse.rnfmusic.ui.theme.seed
+import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.WrappedCard
 import com.rnfverse.rnfmusic.viewModel.WrappedUiState
 import com.rnfverse.rnfmusic.viewModel.WrappedViewModel
 import com.rnfverse.rnfmusic.viewModel.WrappedYear
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
 import kotlinx.coroutines.launch
 import multiplatform.network.cmptoast.ToastGravity
@@ -185,7 +191,7 @@ private fun WrappedTheme(
     // rather than constructed inline the way those two do it — this composable reads the resolved
     // colour during composition, so a fresh client every pass would key a fresh loader and a fresh
     // state, and the colour would reset to the fallback on the very recomposition it caused.
-    val httpClient = remember { HttpClient(CIO) }
+    val httpClient = remember { HttpClient(getEngine()) }
     val networkLoader = rememberNetworkLoader(httpClient)
     val dominantColorState =
         rememberDominantColorState(
@@ -202,19 +208,23 @@ private fun WrappedTheme(
         animationSpec = tween(durationMillis = 800),
         label = "wrappedSeed",
     )
-    MaterialExpressiveTheme(
-        colorScheme =
-            rememberDynamicColorScheme(
-                seedColor = animatedSeed,
-                isDark = true,
-                isAmoled = false,
-                style = PaletteStyle.Vibrant,
-            ),
-        // Typography is deliberately not passed: MaterialExpressiveTheme inherits the ambient one,
-        // which is the ForceDarkContent typography the nav graph wraps this destination in. That is
-        // what makes titles land white over muted body copy without a card asking for a colour.
-        content = content,
-    )
+    // Its cards are shared as pictures, so the reel ignores the Text size setting.
+    CompositionLocalProvider(LocalTextScale provides 1f) {
+        MaterialExpressiveTheme(
+            colorScheme =
+                rememberDynamicColorScheme(
+                    seedColor = animatedSeed,
+                    isDark = true,
+                    isAmoled = false,
+                    style = PaletteStyle.Vibrant,
+                ),
+            // The ambient typography — the ForceDarkContent one the nav graph wraps this destination in —
+            // at the default size. That is what makes titles land white over muted body copy without a
+            // card asking for a colour.
+            typography = typo(),
+            content = content,
+        )
+    }
 }
 
 /**
@@ -236,6 +246,8 @@ private fun WrappedReel(
 
     val page = pagerState.currentPage
     val isShareCard = cards[page] == WrappedCard.SHARE
+    // Installs per card (count_unique(user.id)) form a funnel of how far into the reel people got.
+    LaunchedEffect(page) { Telemetry.event("wrapped_card", "card" to cards[page].name.lowercase()) }
 
     // How far through the current card's hold we are, 0..1. Held as a float state and read only
     // inside the segment's progress lambda, so sixty writes a second repaint three pixels of bar
@@ -278,7 +290,7 @@ private fun WrappedReel(
         var elapsed = 0L
         var lastFrame = 0L
         while (elapsed < holdMs) {
-            withFrameMillis { frame ->
+            withInfiniteAnimationFrameMillis { frame ->
                 // Frozen time still moves the clock forward, it just does not count: taking the
                 // delta from the previous frame regardless is what stops a long press from
                 // banking a second's worth of progress and consuming the card on release.
@@ -333,18 +345,25 @@ private fun WrappedReel(
                         .windowInsetsPadding(WindowInsets.systemBars)
                         .padding(top = WrappedTokens.HeaderHeight),
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    key = { cards[it].name },
-                ) { index ->
-                    WrappedCardSlot(
-                        card = cards[index],
-                        wrapped = wrapped,
-                        captureController = captureController,
-                        onSave = share.onSave,
-                        onShare = share.onShare,
-                    )
+                // Cards run left-to-right, matching the progress segments and the tap zones (the
+                // right half goes forward); each card keeps the reading direction for its text.
+                val readingDirection = LocalLayoutDirection.current
+                LeftToRight {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        key = { cards[it].name },
+                    ) { index ->
+                        CompositionLocalProvider(LocalLayoutDirection provides readingDirection) {
+                            WrappedCardSlot(
+                                card = cards[index],
+                                wrapped = wrapped,
+                                captureController = captureController,
+                                onSave = share.onSave,
+                                onShare = share.onShare,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -462,34 +481,36 @@ private fun WrappedHeader(
                 .height(WrappedTokens.HeaderHeight),
     ) {
         Spacer(modifier = Modifier.height(SEGMENT_TOP_INSET))
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(WrappedTokens.SegmentGap),
-        ) {
-            repeat(cardCount) { index ->
-                // A real progress indicator rather than a hand-drawn rect, and the same one for all
-                // three states — a spent card is simply a full one. The fraction is read inside the
-                // indicator's own draw, so the sixty writes a second the timer makes never reach
-                // composition; the gap and the stop indicator are turned off because at 3dp they
-                // are the whole segment rather than a detail of it.
-                LinearProgressIndicator(
-                    progress = {
-                        when {
-                            index < currentCard -> 1f
-                            index == currentCard -> progress().coerceIn(0f, 1f)
-                            else -> 0f
-                        }
-                    },
-                    color = MaterialTheme.colorScheme.onSurface,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = SEGMENT_TRACK_ALPHA),
-                    strokeCap = StrokeCap.Round,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .height(WrappedTokens.SegmentHeight),
-                )
+        LeftToRight {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(WrappedTokens.SegmentGap),
+            ) {
+                repeat(cardCount) { index ->
+                    // A real progress indicator rather than a hand-drawn rect, and the same one for all
+                    // three states — a spent card is simply a full one. The fraction is read inside the
+                    // indicator's own draw, so the sixty writes a second the timer makes never reach
+                    // composition; the gap and the stop indicator are turned off because at 3dp they
+                    // are the whole segment rather than a detail of it.
+                    LinearProgressIndicator(
+                        progress = {
+                            when {
+                                index < currentCard -> 1f
+                                index == currentCard -> progress().coerceIn(0f, 1f)
+                                else -> 0f
+                            }
+                        },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = SEGMENT_TRACK_ALPHA),
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .height(WrappedTokens.SegmentHeight),
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(SEGMENT_BOTTOM_INSET))
@@ -637,12 +658,14 @@ private fun rememberWrappedShare(
     return remember(savePermission, fileName, chooserTitle, shareFailedMessage) {
         WrappedShareActions(
             onSave = {
+                Telemetry.event("feature", "name" to "wrapped_save")
                 onBusy(true)
                 // The save itself lives in the permission callback, which always fires exactly
                 // once, so busy is cleared on every path out of it.
                 savePermission.requestIfNeeded()
             },
             onShare = {
+                Telemetry.event("feature", "name" to "wrapped_share")
                 onBusy(true)
                 scope.launch {
                     val bytes = captureController.captureAsync().await().toPngByteArray()

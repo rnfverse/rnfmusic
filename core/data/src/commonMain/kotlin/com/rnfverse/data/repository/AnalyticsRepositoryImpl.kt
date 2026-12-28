@@ -1,6 +1,13 @@
 package com.rnfverse.data.repository
 
 import com.rnfverse.data.db.datasource.AnalyticsDatasource
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import com.rnfverse.domain.data.model.analytics.listeningSessions
+import com.rnfverse.domain.data.model.analytics.GenreStats
+import com.rnfverse.domain.data.entities.analytics.query.ArtistListening
+import com.rnfverse.data.genre.SongGenreFetcher
 import com.rnfverse.domain.data.entities.analytics.PlaybackEventEntity
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedAlbum
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedArtist
@@ -9,6 +16,7 @@ import com.rnfverse.domain.data.entities.analytics.query.TopPlayedTracks
 import com.rnfverse.domain.data.model.analytics.AnalyticsPeriodStats
 import com.rnfverse.domain.data.model.analytics.DecadePlays
 import com.rnfverse.domain.data.model.analytics.ListeningFingerprint
+import com.rnfverse.domain.data.model.analytics.ListeningYear
 import com.rnfverse.domain.repository.AnalyticsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -17,17 +25,61 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDateTime
-import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.atTime
 import kotlin.math.ln
 import kotlin.math.sqrt
 import kotlin.time.ExperimentalTime
 
 private const val TAG = "AnalyticsRepositoryImpl"
+private const val GENRE_FILL_PARALLEL = 3
 
 internal class AnalyticsRepositoryImpl(
     private val analyticsDatasource: AnalyticsDatasource,
+    private val genreFetcher: SongGenreFetcher,
 ) : AnalyticsRepository {
+    override suspend fun getGenreStats(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): GenreStats =
+        withContext(Dispatchers.IO) {
+            GenreStats.from(analyticsDatasource.getSongPlaysWithGenresInRange(startTimestamp, endTimestamp))
+        }
+
+    override suspend fun fillMissingGenres(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+        limit: Int,
+        onProgress: suspend (remaining: Int) -> Unit,
+    ) {
+        // Most played first (the query orders by plays), only songs with a row to write to.
+        val missing =
+            withContext(Dispatchers.IO) {
+                analyticsDatasource
+                    .getSongPlaysWithGenresInRange(startTimestamp, endTimestamp)
+                    .filter { it.hasSong && it.genres == null }
+                    .take(limit)
+                    .map { it.videoId }
+            }
+        if (missing.isEmpty()) return
+        var remaining = missing.size
+        onProgress(remaining)
+        // Three at a time: each request is about 38 KB and 0.6 s (measured 2026-12-12).
+        missing.chunked(GENRE_FILL_PARALLEL).forEach { batch ->
+            coroutineScope {
+                batch.map { videoId -> async { genreFetcher.lookUp(videoId) } }.awaitAll()
+            }
+            remaining -= batch.size
+            onProgress(remaining)
+        }
+    }
+
+    override fun getArtistListening(channelId: String): Flow<ArtistListening> =
+        analyticsDatasource.getArtistListening(channelId).flowOn(Dispatchers.IO)
+
+    override fun getArtistTopSong(channelId: String): Flow<TopPlayedTracks?> =
+        analyticsDatasource.getArtistTopSong(channelId).flowOn(Dispatchers.IO)
+
     override suspend fun insertPlaybackEvent(
         videoId: String,
         channelIds: List<String>,
@@ -166,6 +218,42 @@ internal class AnalyticsRepositoryImpl(
             )
         }.flowOn(Dispatchers.IO)
 
+    override suspend fun deleteListeningInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ) = withContext(Dispatchers.IO) {
+        analyticsDatasource.deletePlaybackEventsInRange(startTimestamp, endTimestamp)
+    }
+
+    override suspend fun deleteAllListening() =
+        withContext(Dispatchers.IO) {
+            analyticsDatasource.deleteAllPlaybackEvents()
+        }
+
+    override suspend fun getDailyListeningSeconds(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): Map<LocalDate, Long> =
+        withContext(Dispatchers.IO) {
+            val perDay = HashMap<LocalDate, Long>()
+            analyticsDatasource.getPlaybackSamplesInRange(startTimestamp, endTimestamp).forEach { sample ->
+                perDay[sample.timestamp.date] = (perDay[sample.timestamp.date] ?: 0L) + sample.listenedSecond
+            }
+            perDay
+        }
+
+
+    override suspend fun getListeningYear(year: Int): ListeningYear =
+        withContext(Dispatchers.IO) {
+            val start = LocalDate(year, 1, 1).atTime(0, 0)
+            val end = LocalDate(year, 12, 31).atTime(23, 59, 59)
+            listeningYearOf(
+                year = year,
+                plays = analyticsDatasource.getSongPlaysInRange(start, end),
+                artistFirstPlays = analyticsDatasource.getArtistFirstPlaysInRange(start, end),
+            )
+        }
+
     @OptIn(ExperimentalTime::class)
     override suspend fun getPeriodStats(
         startTimestamp: LocalDateTime,
@@ -188,6 +276,7 @@ internal class AnalyticsRepositoryImpl(
                 listened += sample.listenedSecond
             }
             val busiest = perDay.maxByOrNull { it.value }
+            val sessions = listeningSessions(samples)
 
             val distinctTracks = analyticsDatasource.getDistinctTrackCountInRange(startTimestamp, endTimestamp)
             val distinctAlbums = analyticsDatasource.getDistinctAlbumCountInRange(startTimestamp, endTimestamp)
@@ -210,6 +299,9 @@ internal class AnalyticsRepositoryImpl(
                 playsByHour = hours.toList(),
                 decades = decades.map { DecadePlays(it.decade, it.playCount) },
                 datedPlays = datedPlays,
+                sessions = sessions.count,
+                longestSessionSeconds = sessions.longestSeconds,
+                longestSessionDay = sessions.longestDay,
                 fingerprint =
                     fingerprintOf(
                         dailyCounts = perDay.values.toList(),

@@ -2,7 +2,6 @@ package com.rnfverse.rnfmusic.ui.screen.other
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.rnfverse.logger.Logger
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
 import com.rnfverse.rnfmusic.ui.component.EndOfPage
@@ -87,7 +90,9 @@ fun MoreAlbumsScreen(
         when (state) {
             is MoreAlbumsUIState.Success -> {
                 val data = state.albumItems
+                val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
+                    state = gridState,
                     // As many columns as fit, not a fixed two: HomeItemContentPlaylist is a fixed
                     // 180dp wide, so two columns on a wide window left each tile alone in a huge cell.
                     // 170dp rather than 180 keeps two columns on a 360dp phone (2 × 170 + the 10dp
@@ -129,6 +134,10 @@ fun MoreAlbumsScreen(
                         EndOfPage()
                     }
                 }
+                VerticalScrollBar(
+                    scrollState = gridState,
+                    modifier = Modifier.padding(top = innerPadding.calculateTopPadding() + 64.dp, bottom = DesktopMiniPlayerClearance),
+                )
                 TopAppBar(
                     modifier =
                         Modifier
@@ -143,7 +152,7 @@ fun MoreAlbumsScreen(
                                     .fillMaxWidth()
                                     .wrapContentHeight(
                                         align = Alignment.CenterVertically,
-                                    ).basicMarquee(
+                                    ).titleMarquee(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
                                     ).focusable(),

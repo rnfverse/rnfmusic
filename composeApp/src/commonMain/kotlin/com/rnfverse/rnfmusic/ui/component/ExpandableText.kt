@@ -73,7 +73,7 @@ fun ExpandableText(
                                 text
                                     .substring(startIndex = 0, endIndex = lastCharIndex)
                                     .dropLast(showMoreText.length)
-                                    .dropLastWhile { Character.isWhitespace(it) || it == '.' }
+                                    .dropLastWhile { com.rnfverse.rnfmusic.extension.isTextWhitespace(it) || it == '.' }
                             append(adjustText)
                             withStyle(style = showMoreStyle) { append(showMoreText) }
                         }

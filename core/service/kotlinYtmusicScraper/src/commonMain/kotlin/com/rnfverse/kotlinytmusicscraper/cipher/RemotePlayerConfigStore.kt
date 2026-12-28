@@ -1,5 +1,6 @@
 package com.rnfverse.kotlinytmusicscraper.cipher
 
+import kotlin.concurrent.Volatile
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -408,11 +409,8 @@ class RemotePlayerConfigStore(
             ?.takeIf { url ->
                 url.protocol.name == "https" &&
                     when (url.host) {
-                        // Our own published table comes first; the MetrolistGroup paths stay so that
-                        // pointing [FaradayCipherEngine.PLAYER_CONFIG_URL] back at upstream is a
-                        // one-line change if our registry ever stops being published.
+                        // Only the MetrolistGroup paths are accepted.
                         "raw.githubusercontent.com" ->
-                            url.encodedPath.startsWith("/maxrave-dev/simpmusic-files/") ||
                                 url.encodedPath.startsWith("/MetrolistGroup/faraday/")
                         "cdn.jsdelivr.net" -> url.encodedPath.startsWith("/gh/MetrolistGroup/faraday@")
                         "github.com" -> url.encodedPath.startsWith("/MetrolistGroup/faraday/releases/download/")

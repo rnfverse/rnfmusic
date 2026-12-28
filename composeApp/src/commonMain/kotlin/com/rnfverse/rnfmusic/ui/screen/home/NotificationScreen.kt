@@ -1,5 +1,9 @@
 package com.rnfverse.rnfmusic.ui.screen.home
 
+import com.rnfverse.rnfmusic.ui.component.asSquareArtistImage
+import com.rnfverse.rnfmusic.ui.icon.Close
+import com.rnfverse.rnfmusic.ui.icon.Delete
+import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -8,7 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +32,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +65,12 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.rnfverse.domain.data.entities.NotificationEntity
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
 import com.rnfverse.rnfmusic.extension.barBlurStyle
 import com.rnfverse.rnfmusic.extension.formatTimeAgo
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.ui.component.AmbientThemeGlow
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
 import com.rnfverse.rnfmusic.ui.component.EndOfPage
@@ -74,6 +81,7 @@ import com.rnfverse.rnfmusic.ui.icon.RssFeed
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.NotificationViewModel
 import dev.chrisbanes.haze.HazeInput
@@ -141,16 +149,22 @@ fun NotificationScreen(
                         ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    items(it) { notification ->
-                        NotificationItem(
+                    items(it, key = { n -> n.id }) { notification ->
+                        DismissibleNotification(
                             notification = notification,
-                            navController,
+                            navController = navController,
+                            onDelete = { viewModel.delete(notification.id) },
+                            modifier = Modifier.animateItem(),
                         )
                     }
                     item {
                         EndOfPage()
                     }
                 }
+                VerticalScrollBar(
+                    scrollState = listState,
+                    modifier = Modifier.padding(top = topAppBarHeight, bottom = DesktopMiniPlayerClearance),
+                )
             } else {
                 Box(
                     Modifier.fillMaxSize(),
@@ -219,6 +233,8 @@ fun NotificationScreen(
 fun NotificationItem(
     notification: NotificationEntity,
     navController: NavController,
+    // Space kept free at the right of the time, so a close button can sit beside it.
+    timeEndPadding: androidx.compose.ui.unit.Dp = 15.dp,
 ) {
     if (notification.type == NotificationEntity.TYPE_BLOG) {
         BlogNotificationItem(notification)
@@ -232,15 +248,16 @@ fun NotificationItem(
     ) {
         Column {
             Row(
-                Modifier.clickable {
+                Modifier.fillMaxWidth().clickable {
                     navController.navigate(
                         ArtistDestination(
                             channelId = notification.channelId,
                         ),
                     )
                 },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val thumb = notification.thumbnail
+                val thumb = notification.thumbnail.asSquareArtistImage()
                 AsyncImage(
                     model =
                         ImageRequest
@@ -263,12 +280,19 @@ fun NotificationItem(
                             ),
                 )
                 Spacer(modifier = Modifier.padding(5.dp))
-                Column {
-                    Text(text = stringResource(Res.string.new_release), style = typo().titleSmall)
-                    Spacer(modifier = Modifier.padding(3.dp))
-                    Text(text = notification.name, style = typo().headlineMedium)
+                Column(Modifier.weight(1f)) {
+                    Text(text = stringResource(Res.string.new_release), style = typo().bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = notification.name, style = typo().titleLarge, maxLines = 1)
                 }
+                // The time sits in the same row, centred with the picture and the title, left of the close button.
+                Text(
+                    text = notification.time.formatTimeAgo(),
+                    style = typo().bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp, end = timeEndPadding),
+                )
             }
+            val singlesRowState = rememberLazyListState()
             LazyRow(
                 Modifier.padding(top = 15.dp),
             ) {
@@ -293,14 +317,6 @@ fun NotificationItem(
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
-        Text(
-            text = notification.time.formatTimeAgo(),
-            style = typo().titleSmall,
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 15.dp),
-        )
     }
 }
 
@@ -404,7 +420,7 @@ fun ItemAlbumNotification(
                         .align(Alignment.CenterHorizontally)
                         .size(150.dp)
                         .clip(
-                            RoundedCornerShape(10),
+                            ArtworkShape,
                         ),
             )
             Text(
@@ -417,7 +433,7 @@ fun ItemAlbumNotification(
                         .width(150.dp)
                         .wrapContentHeight(align = Alignment.CenterVertically)
                         .padding(top = 10.dp)
-                        .basicMarquee(
+                        .titleMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
                         ).focusable(),
@@ -431,11 +447,96 @@ fun ItemAlbumNotification(
                         .width(150.dp)
                         .wrapContentHeight(align = Alignment.CenterVertically)
                         .padding(top = 10.dp)
-                        .basicMarquee(
+                        .titleMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
                         ).focusable(),
             )
+        }
+    }
+}
+/**
+ * A notification card you can swipe away in either direction, or remove with its one cross.
+ *
+ * The card has its own surface, so the red swipe background that sits behind it is hidden until you actually
+ * drag; before, the card was transparent and that background (with a second cross of its own) always showed.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DismissibleNotification(
+    notification: NotificationEntity,
+    navController: NavController,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+    val state =
+        androidx.compose.material3.rememberSwipeToDismissBoxState(
+            confirmValueChange = { value ->
+                if (value != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                    onDelete()
+                    true
+                } else {
+                    false
+                }
+            },
+            positionalThreshold = { distance -> distance * 0.4f },
+        )
+    // How far the card has been dragged, 0 when it is at rest. (SwipeToDismissBoxState.progress is 1 at rest, which
+    // is what left every card dimmed.)
+    val drag = if (state.dismissDirection == androidx.compose.material3.SwipeToDismissBoxValue.Settled) 0f else state.progress.coerceIn(0f, 1f)
+    androidx.compose.material3.SwipeToDismissBox(
+        state = state,
+        modifier = modifier,
+        backgroundContent = {
+            val direction = state.dismissDirection
+            if (direction != androidx.compose.material3.SwipeToDismissBoxValue.Settled) {
+                // The colour grows with the drag instead of showing a big red slab the moment you touch the card.
+                val strength = (state.progress * 2.2f).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f * strength))
+                        .padding(horizontal = 24.dp),
+                    contentAlignment =
+                        if (direction == androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
+                ) {
+                    androidx.compose.material3.Icon(
+                        SimpIcons.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = strength),
+                        modifier = Modifier.size(24.dp + 6.dp * strength),
+                    )
+                }
+            }
+        },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = 1f - 0.45f * drag }
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f))
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape),
+        ) {
+            NotificationItem(notification = notification, navController = navController, timeEndPadding = 44.dp)
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 20.dp, end = 10.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDelete),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(
+                    SimpIcons.Close,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }

@@ -4,10 +4,12 @@ import androidx.lifecycle.viewModelScope
 import com.rnfverse.common.Config
 import com.rnfverse.domain.data.entities.EpisodeEntity
 import com.rnfverse.domain.data.entities.PodcastsEntity
+import com.rnfverse.domain.data.model.playback.TrackPosition
 import com.rnfverse.domain.data.model.podcast.PodcastBrowse
 import com.rnfverse.domain.data.model.searchResult.songs.Artist
 import com.rnfverse.domain.mediaservice.handler.PlaylistType
 import com.rnfverse.domain.mediaservice.handler.QueueData
+import com.rnfverse.domain.repository.PlaybackPositionRepository
 import com.rnfverse.domain.repository.PodcastRepository
 import com.rnfverse.domain.utils.Resource
 import com.rnfverse.domain.utils.toTrack
@@ -64,7 +66,16 @@ sealed class PodcastUIEvent {
 
 class PodcastViewModel(
     private val podcastRepository: PodcastRepository,
+    private val playbackPositionRepository: PlaybackPositionRepository,
 ) : BaseViewModel() {
+    /** Where each half-heard episode stopped, by video id. */
+    private val _positions = MutableStateFlow<Map<String, TrackPosition>>(emptyMap())
+    val positions: StateFlow<Map<String, TrackPosition>> = _positions.asStateFlow()
+
+    init {
+        viewModelScope.launch { playbackPositionRepository.positions.collect { _positions.value = it } }
+    }
+
     private val _uiState = MutableStateFlow<PodcastUIState>(PodcastUIState.Loading)
     val uiState: StateFlow<PodcastUIState> = _uiState.asStateFlow()
 
@@ -256,7 +267,7 @@ class PodcastViewModel(
         viewModelScope.launch {
             podcastRepository.updatePodcastInLibraryNow(id).collectLatest {
                 // Podcast đã được cập nhật trong thư viện
-                log("Podcast $id updated in library at ${System.currentTimeMillis()}")
+                log("Podcast $id updated in library at ${com.rnfverse.rnfmusic.extension.currentTimeMillisNow()}")
             }
         }
     }

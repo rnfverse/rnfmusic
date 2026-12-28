@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="retro_home_greeting">%1$s, %2$s</string>
+    <string name="retro_home_tagline">Another day, another soundtrack.</string>
+    <string name="customize_home_look">Home look</string>
+    <string name="customize_home_retro">Retro look</string>
+    <string name="customize_home_retro_hint">Tan paper, a vinyl record and raised buttons on Home. Night look follows Settings → Night theme.</string>
+</resources>

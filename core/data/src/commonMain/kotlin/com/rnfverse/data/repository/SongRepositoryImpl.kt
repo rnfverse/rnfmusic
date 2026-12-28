@@ -1,25 +1,42 @@
 package com.rnfverse.data.repository
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.rnfverse.kotlinytmusicscraper.pages.RadioBuilderParser
+import com.rnfverse.domain.data.model.genre.SongGenre
+import com.rnfverse.data.genre.SongGenreFetcher
+import com.rnfverse.data.audioanalysis.AudioAnalysisContributor
 import com.rnfverse.common.MERGING_DATA_TYPE
 import com.rnfverse.data.db.datasource.LocalDataSource
 import com.rnfverse.data.extension.getFullDataFromDB
 import com.rnfverse.data.mapping.toListTrack
+import com.rnfverse.data.mapping.toYouTubeComment
+import com.rnfverse.data.mapping.toYouTubeCommentsPage
 import com.rnfverse.data.mapping.toSongItemForDownload
 import com.rnfverse.data.mapping.toWatchEndpoint
+import com.rnfverse.data.radio.AiArtistFilter
+import com.rnfverse.data.radio.withoutBlocked
 import com.rnfverse.domain.data.entities.QueueEntity
 import com.rnfverse.domain.data.entities.DownloadState
 import com.rnfverse.domain.data.entities.SongEntity
 import com.rnfverse.domain.data.entities.SongInfoEntity
+import com.rnfverse.domain.data.entities.analytics.query.SongPlaySample
 import com.rnfverse.domain.data.model.browse.album.Track
+import com.rnfverse.domain.data.model.comments.YouTubeComment
+import com.rnfverse.domain.data.model.comments.YouTubeCommentsPage
 import com.rnfverse.domain.data.model.download.DownloadProgress
 import com.rnfverse.domain.data.model.streams.YouTubeWatchEndpoint
+import com.rnfverse.domain.extension.now
 import com.rnfverse.domain.manager.DataStoreManager
 import com.rnfverse.domain.manager.DataStoreManager.Values.TRUE
 import com.rnfverse.domain.mediaservice.handler.DownloadHandler
 import com.rnfverse.domain.mediaservice.handler.MediaPlayerHandler
+import com.rnfverse.domain.repository.BlockedContentRepository
 import com.rnfverse.domain.repository.SongRepository
 import com.rnfverse.domain.utils.MusicVideoType
 import com.rnfverse.domain.utils.Resource
+import com.rnfverse.domain.utils.YouTubeLikeStatus
+import com.rnfverse.domain.utils.isLive
+import com.rnfverse.domain.utils.isEndlessQueueId
 import com.rnfverse.domain.utils.isRadioQueueId
 import com.rnfverse.kotlinytmusicscraper.YouTube
 import com.rnfverse.kotlinytmusicscraper.models.SongItem
@@ -28,6 +45,7 @@ import com.rnfverse.kotlinytmusicscraper.models.response.LikeStatus
 import com.rnfverse.kotlinytmusicscraper.pages.NextPage
 import com.rnfverse.kotlinytmusicscraper.parser.getPlaylistContinuation
 import com.rnfverse.logger.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
@@ -38,16 +56,46 @@ import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.toInstant
 import org.koin.mp.KoinPlatform.getKoin
+import kotlin.math.pow
+import com.rnfverse.ktorext.network.AppNetwork
+import com.rnfverse.data.network.isOnMeteredNetwork
+import com.rnfverse.domain.data.entities.PendingDownloadEntity
+import kotlin.time.Clock
 
 private const val TAG = "SongRepositoryImpl"
+private const val COMMENTS_TAG = "Comments"
 
 internal class SongRepositoryImpl(
     private val dataStoreManager: DataStoreManager,
     private val localDataSource: LocalDataSource,
     private val youTube: YouTube,
+    private val aiArtistFilter: AiArtistFilter,
+    private val blockedContentRepository: BlockedContentRepository,
+    private val genreFetcher: SongGenreFetcher,
+    private val audioAnalysisContributor: AudioAnalysisContributor,
 ) : SongRepository {
+    override fun contributeAudioAnalysis(videoId: String) = audioAnalysisContributor.contribute(videoId)
+
+    override fun requestGenres(
+        videoId: String,
+        stored: List<SongGenre>?,
+    ) = genreFetcher.requestFromPlayback(videoId, stored)
+
+    override fun getSongGenres(videoId: String): Flow<List<SongGenre>?> =
+        localDataSource.getSongAsFlow(videoId).map { it?.genres }.distinctUntilChanged()
+
+    override suspend fun lookUpGenres(videoId: String): Boolean = genreFetcher.lookUp(videoId) != null
+
+    // One genre seed through the Radio builder's own id builder, so the 13-character `z` rule holds
+    // ("RDATG0k0r0n7E", Electro house, is exactly 13 characters).
+    override fun genreRadioId(genre: SongGenre): String? = RadioBuilderParser.radioId(listOf("RDAT" + genre.id), emptyList())
+
     override fun getAllSongs(limit: Int): Flow<List<SongEntity>> =
         flow {
             emit(localDataSource.getAllSongs(limit))
@@ -120,6 +168,130 @@ internal class SongRepositoryImpl(
             pending.size
         }
 
+    override fun getPendingDownloads(): Flow<List<PendingDownloadEntity>> = localDataSource.getPendingDownloads()
+
+    override suspend fun getPendingDownloads(reason: Int): List<PendingDownloadEntity> =
+        withContext(Dispatchers.IO) { localDataSource.getPendingDownloadsByReason(reason) }
+
+    override suspend fun setPendingDownload(
+        videoId: String,
+        reason: Int,
+        title: String?,
+        thumbnail: String?,
+    ) = withContext(Dispatchers.IO) {
+        val song = localDataSource.getSong(videoId)
+        localDataSource.insertPendingDownload(
+            PendingDownloadEntity(
+                videoId = videoId,
+                reason = reason,
+                title = title ?: song?.title.orEmpty(),
+                thumbnail = thumbnail ?: song?.thumbnails,
+                updatedAt = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+    }
+
+    override suspend fun clearPendingDownload(videoId: String) =
+        withContext(Dispatchers.IO) { localDataSource.deletePendingDownload(videoId) }
+
+    override suspend fun clearPendingDownloads(reason: Int?) =
+        withContext(Dispatchers.IO) {
+            if (reason == null) localDataSource.deleteAllPendingDownloads() else localDataSource.deletePendingDownloadsByReason(reason)
+        }
+
+    override suspend fun runSmartDownloads(count: Int): Int =
+        withContext(Dispatchers.IO) {
+            // Downloaded music only holds every automatic download, Smart downloads' removals included.
+            if (AppNetwork.current.offlineOnly) return@withContext 0
+            val mark = SongEntity.SMART_DOWNLOAD
+            var queued = 0
+            try {
+                // Marks on songs that are no longer downloaded, or that the user now keeps (liked while
+                // liked songs are auto-downloaded), come off first, so neither counts toward the limit
+                // nor gets removed below. Album and playlist download states are not asked: opening an
+                // album whose tracks are all downloaded marks it downloaded, which would claim songs
+                // the user never claimed.
+                localDataSource.clearCategoryFromNotDownloaded(mark)
+                if (dataStoreManager.autoDownloadLikedSongs.first() == TRUE) localDataSource.clearCategoryFromLiked(mark)
+
+                val nowTime = now()
+                val since = LocalDateTime(nowTime.date.minus(SMART_DOWNLOADS_WINDOW_DAYS, DateTimeUnit.DAY), nowTime.time)
+                val top = mutableListOf<SongEntity>()
+                // Paused, failed or queued downloads the user started (Pause all leaves them not downloaded).
+                val waiting =
+                    listOf(PendingDownloadEntity.PAUSED, PendingDownloadEntity.FAILED, PendingDownloadEntity.QUEUED)
+                        .flatMap { reason -> localDataSource.getPendingDownloadsByReason(reason) }
+                        .mapTo(HashSet()) { it.videoId }
+                for (videoId in rankBySmartDownloadScore(localDataSource.getSongPlaysSince(since), nowTime)) {
+                    if (top.size >= count) break
+                    val song = localDataSource.getSong(videoId) ?: continue
+                    // Only what YouTube confirms is a song: videos, podcasts, live streams and rows of
+                    // unknown type stay out.
+                    if (!MusicVideoType.isAudio(song.videoType) || song.isLive) continue
+                    // Downloaded or downloading without the mark: the user downloaded it themselves.
+                    if (song.downloadState != DownloadState.STATE_NOT_DOWNLOADED && song.category != mark) continue
+                    // Waiting for the user's Resume or Retry without the mark: theirs as well, never claimed.
+                    if (song.category != mark && song.videoId in waiting) continue
+                    top += song
+                }
+
+                top.filter { it.downloadState == DownloadState.STATE_NOT_DOWNLOADED }.forEach { song ->
+                    // Downloaded music only or mobile data can come on mid-pass: the pass ends here,
+                    // before it removes anything, so no download goes for one that cannot come in.
+                    if (AppNetwork.current.offlineOnly || isOnMeteredNetwork()) return@withContext queued
+                    // No row updated means the song was deleted meanwhile, and its file would belong to no row.
+                    if (localDataSource.updateSongCategory(song.videoId, mark) > 0) {
+                        downloadHandler.downloadTrack(song.videoId, song.title, song.thumbnails.orEmpty())
+                        queued++
+                    }
+                }
+
+                // Checked once more before removing: the downloads above may all have been in place already.
+                if (AppNetwork.current.offlineOnly || isOnMeteredNetwork()) return@withContext queued
+                // FIFO: the oldest marked download goes first, but never one still in today's top.
+                val keep = top.mapTo(HashSet()) { it.videoId }
+                val marked = localDataSource.getSongsByCategory(mark)
+                var removed = 0
+                for (song in marked) {
+                    if (marked.size - removed <= count) break
+                    if (song.videoId in keep) continue
+                    // File first, mark second: if the process dies in between, the next pass finds the
+                    // mark on a song that is no longer downloaded and clears it.
+                    downloadHandler.removeDownload(song.videoId)
+                    localDataSource.updateSongCategory(song.videoId, null)
+                    removed++
+                }
+                Logger.i(TAG, "Smart downloads: ${top.size} kept, $queued queued, $removed removed")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A service start refused because the app went to the background, or a database error,
+                // ends the pass here instead of crashing the app; the rest waits for the next pass.
+                Logger.e(TAG, "Smart downloads stopped after $queued queued", e)
+            }
+            queued
+        }
+
+    override suspend fun clearSmartDownloads() {
+        withContext(Dispatchers.IO) {
+            val mark = SongEntity.SMART_DOWNLOAD
+            try {
+                // Songs the user now keeps only lose the mark; every other marked song is removed.
+                if (dataStoreManager.autoDownloadLikedSongs.first() == TRUE) localDataSource.clearCategoryFromLiked(mark)
+                val marked = localDataSource.getSongsByCategory(mark)
+                marked.forEach { song ->
+                    downloadHandler.removeDownload(song.videoId)
+                    localDataSource.updateSongCategory(song.videoId, null)
+                }
+                Logger.i(TAG, "Smart downloads off: ${marked.size} removed")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(TAG, "Smart downloads clear stopped", e)
+            }
+        }
+    }
+
     /**
      * The order below is the whole feature.
      *
@@ -129,6 +301,22 @@ internal class SongRepositoryImpl(
      * measured against what is still followed; podcasts, albums and playlists follow; songs last,
      * then the satellite rows that were already orphaned before any of this ran.
      */
+    override suspend fun deleteSongsFromHistory(videoIds: List<String>): Int =
+        withContext(Dispatchers.IO) {
+            if (videoIds.isEmpty()) return@withContext 0
+            persistLiveQueueBeforeSweep()
+            videoIds.chunked(500).forEach { localDataSource.deletePlaybackEventsForSongs(it) }
+            // Cached albums and playlists are what keep a song alive when nobody asked for it, so they
+            // are swept first, exactly as in a full clear (they spare anything the user liked or kept).
+            localDataSource.deleteUnreferencedAlbums()
+            localDataSource.deleteUnreferencedPlaylists()
+            val wanted = videoIds.toSet()
+            val orphans = localDataSource.getOrphanedSongIds().filter { it in wanted }
+            val removed = localDataSource.deleteSongsAndRelatedData(orphans)
+            localDataSource.deleteStaleSongSatellites()
+            removed
+        }
+
     override suspend fun clearHistoryAndOrphanedSongs(): Int =
         withContext(Dispatchers.IO) {
             persistLiveQueueBeforeSweep()
@@ -247,7 +435,8 @@ internal class SongRepositoryImpl(
         likeStatus: Int,
     ) = withContext(Dispatchers.Main) {
         localDataSource.updateLiked(likeStatus, videoId)
-        if (likeStatus == 1 && dataStoreManager.autoDownloadLikedSongs.first() == TRUE) {
+        // Downloaded music only pauses every automatic download until it is turned off.
+        if (likeStatus == 1 && dataStoreManager.autoDownloadLikedSongs.first() == TRUE && !AppNetwork.current.offlineOnly) {
             val song = localDataSource.getSong(videoId)
             if (song != null && song.downloadState != DownloadState.STATE_DOWNLOADED) {
                 Logger.d(TAG, "Auto-downloading liked song: $videoId")
@@ -355,6 +544,18 @@ internal class SongRepositoryImpl(
         return songs.ifEmpty { this }
     }
 
+    /**
+     * Drops songs by AI channels from a radio, or from the radio Endless queue extends a queue with,
+     * while that setting is on. Takes [isEndlessQueueId] rather than [isRadioQueueId]: a curated
+     * `RDCLAK…` mix is a finite playlist, and playlists play what they contain.
+     */
+    private suspend fun List<SongItem>.skipAiArtists(isRadio: Boolean): List<SongItem> =
+        if (isRadio) aiArtistFilter.skipAiArtists(this) { song -> song.artists.map { it.name } } else this
+
+    /** Drops the songs and artists the user blocked, in the same queues [skipAiArtists] covers. */
+    private suspend fun List<SongItem>.skipBlocked(isRadio: Boolean): List<SongItem> =
+        if (isRadio) withoutBlocked(blockedContentRepository.blocked.first()) else this
+
     override fun getContinueTrack(
         playlistId: String,
         continuation: String,
@@ -383,7 +584,12 @@ internal class SongRepositoryImpl(
                             // own playlistId.
                             val isRadio =
                                 playlistId.startsWith("RRDAMVM") || playlistId.isRadioQueueId()
-                            data.addAll(next.items.preferAudioWhenRadioAudioOnly(isRadio))
+                            data.addAll(
+                                next.items
+                                    .preferAudioWhenRadioAudioOnly(isRadio)
+                                    .skipAiArtists(playlistId.startsWith("RRDAMVM") || playlistId.isEndlessQueueId())
+                                    .skipBlocked(playlistId.startsWith("RRDAMVM") || playlistId.isEndlessQueueId()),
+                            )
                             newContinuation = next.continuation
                             emit(Pair(data.toListTrack(), newContinuation))
                         }.onFailure { exception ->
@@ -415,7 +621,11 @@ internal class SongRepositoryImpl(
                                 values.getPlaylistContinuation()
                             emit(
                                 Pair<ArrayList<Track>?, String?>(
-                                    dataMore.toListTrack(),
+                                    // A radio opened as a page pages through here, not the branch above.
+                                    dataMore
+                                        .skipAiArtists(playlistId.isEndlessQueueId())
+                                        .skipBlocked(playlistId.isEndlessQueueId())
+                                        .toListTrack(),
                                     newContinuation,
                                 ),
                             )
@@ -463,16 +673,35 @@ internal class SongRepositoryImpl(
             }
         }.flowOn(Dispatchers.IO)
 
-    override suspend fun getLikeStatus(videoId: String): Flow<Boolean> =
+    /**
+     * Stores YouTube's rating on the song's row, where "Skip disliked songs" finds it the next time the
+     * song starts, before any request. The player follows the row, so a dislike also ends the song playing.
+     */
+    private suspend fun keepLikeStatus(
+        mediaId: String,
+        status: YouTubeLikeStatus,
+    ) {
+        localDataSource.updateSongLikeStatus(status.name, mediaId.removePrefix(MERGING_DATA_TYPE.VIDEO))
+    }
+
+    override suspend fun getLikeStatus(videoId: String): Flow<YouTubeLikeStatus> =
         flow {
             runCatching {
                 youTube
                     .getLikedInfo(videoId)
                     .onSuccess {
-                        if (it == LikeStatus.LIKE) emit(true) else emit(false)
+                        val status =
+                            when (it) {
+                                LikeStatus.LIKE -> YouTubeLikeStatus.LIKE
+                                LikeStatus.DISLIKE -> YouTubeLikeStatus.DISLIKE
+                                LikeStatus.INDIFFERENT -> YouTubeLikeStatus.INDIFFERENT
+                            }
+                        // Signed out, YouTube rates nothing: that answer must not wipe a stored dislike.
+                        if (dataStoreManager.loggedIn.first() == TRUE) keepLikeStatus(videoId, status)
+                        emit(status)
                     }.onFailure {
                         it.printStackTrace()
-                        emit(false)
+                        emit(YouTubeLikeStatus.INDIFFERENT)
                     }
             }
         }
@@ -485,6 +714,25 @@ internal class SongRepositoryImpl(
                         .addToLiked(mediaId)
                         .onSuccess {
                             Logger.d(TAG, "Liked -> Success: $it")
+                            if (it == 200) keepLikeStatus(mediaId, YouTubeLikeStatus.LIKE)
+                            emit(it)
+                        }.onFailure {
+                            it.printStackTrace()
+                            emit(0)
+                        }
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+
+    override suspend fun addToYouTubeDisliked(mediaId: String?): Flow<Int> =
+        flow {
+            if (mediaId != null) {
+                runCatching {
+                    youTube
+                        .addToDisliked(mediaId)
+                        .onSuccess {
+                            Logger.d(TAG, "Disliked -> Success: $it")
+                            if (it == 200) keepLikeStatus(mediaId, YouTubeLikeStatus.DISLIKE)
                             emit(it)
                         }.onFailure {
                             it.printStackTrace()
@@ -502,6 +750,7 @@ internal class SongRepositoryImpl(
                         .removeFromLiked(mediaId)
                         .onSuccess {
                             Logger.d(TAG, "Liked -> Success: $it")
+                            if (it == 200) keepLikeStatus(mediaId, YouTubeLikeStatus.INDIFFERENT)
                             emit(it)
                         }.onFailure {
                             it.printStackTrace()
@@ -552,7 +801,9 @@ internal class SongRepositoryImpl(
                                 .filter { it.id != videoId }
                                 .toSet()
                                 .toList()
-                                .preferAudioWhenRadioAudioOnly(isRadio = true),
+                                .preferAudioWhenRadioAudioOnly(isRadio = true)
+                                .skipAiArtists(isRadio = true)
+                                .skipBlocked(isRadio = true),
                         )
                         val nextContinuation = next.continuation
                         emit(Resource.Success<Pair<List<Track>, String?>>(Pair(data.toListTrack().toList(), nextContinuation)))
@@ -563,6 +814,77 @@ internal class SongRepositoryImpl(
             }
         }.flowOn(Dispatchers.IO)
 
+    override fun getComments(videoId: String): Flow<Resource<YouTubeCommentsPage?>> =
+        flow {
+            youTube
+                .comments(videoId)
+                .onSuccess {
+                    Logger.i(
+                        COMMENTS_TAG,
+                        if (it == null) "Comments for $videoId: turned off" else "Comments for $videoId: ${it.header?.countText}, ${it.comments.size} on the first page",
+                    )
+                    emit(Resource.Success<YouTubeCommentsPage?>(it?.toYouTubeCommentsPage()))
+                }
+                .onFailure {
+                    Logger.e(COMMENTS_TAG, "Comments for $videoId failed", it)
+                    emit(Resource.Error<YouTubeCommentsPage?>(it.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
+    override fun getCommentsPage(token: String): Flow<Resource<YouTubeCommentsPage>> =
+        flow {
+            youTube
+                .commentsPage(token)
+                .onSuccess { emit(Resource.Success(it.toYouTubeCommentsPage())) }
+                .onFailure {
+                    Logger.e(COMMENTS_TAG, "Comments page failed", it)
+                    emit(Resource.Error<YouTubeCommentsPage>(it.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
+    override fun postComment(
+        createCommentParams: String,
+        text: String,
+    ): Flow<Resource<YouTubeComment?>> =
+        flow {
+            youTube
+                .createComment(createCommentParams, text)
+                .onSuccess {
+                    Logger.i(COMMENTS_TAG, "Comment posted, returned=${it != null}")
+                    emit(Resource.Success<YouTubeComment?>(it?.toYouTubeComment()))
+                }.onFailure {
+                    Logger.e(COMMENTS_TAG, "Posting a comment failed", it)
+                    emit(Resource.Error<YouTubeComment?>(it.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
+    override fun postCommentReply(
+        createReplyParams: String,
+        text: String,
+    ): Flow<Resource<YouTubeComment?>> =
+        flow {
+            youTube
+                .createCommentReply(createReplyParams, text)
+                .onSuccess {
+                    Logger.i(COMMENTS_TAG, "Reply posted, returned=${it != null}")
+                    emit(Resource.Success<YouTubeComment?>(it?.toYouTubeComment()))
+                }.onFailure {
+                    Logger.e(COMMENTS_TAG, "Posting a reply failed", it)
+                    emit(Resource.Error<YouTubeComment?>(it.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
+    override fun performCommentAction(action: String): Flow<Resource<Unit>> =
+        flow {
+            youTube
+                .performCommentAction(action)
+                .onSuccess { emit(Resource.Success(Unit)) }
+                .onFailure {
+                    Logger.e(COMMENTS_TAG, "Comment action failed", it)
+                    emit(Resource.Error<Unit>(it.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
     override fun getRadioFromEndpoint(endpoint: YouTubeWatchEndpoint): Flow<Resource<Pair<List<Track>, String?>>> =
         flow {
             runCatching {
@@ -570,9 +892,11 @@ internal class SongRepositoryImpl(
                     .next(endpoint.toWatchEndpoint())
                     .onSuccess { next ->
                         val items =
-                            next.items.preferAudioWhenRadioAudioOnly(
-                                isRadio = endpoint.playlistId?.isRadioQueueId() == true,
-                            )
+                            next.items
+                                .preferAudioWhenRadioAudioOnly(
+                                    isRadio = endpoint.playlistId?.isRadioQueueId() == true,
+                                ).skipAiArtists(isRadio = endpoint.playlistId?.isEndlessQueueId() == true)
+                                .skipBlocked(isRadio = endpoint.playlistId?.isEndlessQueueId() == true)
                         emit(Resource.Success(Pair(items.toListTrack(), next.continuation)))
                     }.onFailure {
                         it.printStackTrace()
@@ -580,4 +904,37 @@ internal class SongRepositoryImpl(
                     }
             }
         }
+}
+
+private const val SMART_DOWNLOADS_WINDOW_DAYS = 30
+private const val SMART_DOWNLOADS_HALF_LIFE_DAYS = 14.0
+private const val MILLIS_PER_DAY = 86_400_000.0
+
+/**
+ * The songs in [plays], best Smart downloads score first. Each play adds how much of the song was
+ * heard (0..1; a song with no stored length counts as heard in full) times how recent it is, halving
+ * every 14 days: a song played through this week outranks one played more often a month ago, and a
+ * play skipped at a quarter counts a quarter. Ties go to the song played most recently.
+ *
+ * Both sides are encoded the way `Converters` stores timestamps (the local wall clock read as UTC),
+ * so their difference is the real age whatever the device's time zone.
+ */
+private fun rankBySmartDownloadScore(
+    plays: List<SongPlaySample>,
+    now: LocalDateTime,
+): List<String> {
+    val nowMillis = now.toInstant(TimeZone.UTC).toEpochMilliseconds()
+    val scores = HashMap<String, Double>()
+    val lastPlayed = HashMap<String, Long>()
+    for (play in plays) {
+        val playedMillis = play.timestamp.toInstant(TimeZone.UTC).toEpochMilliseconds()
+        val heard =
+            if (play.durationSecond > 0) (play.listenedSecond.toDouble() / play.durationSecond).coerceIn(0.0, 1.0) else 1.0
+        val ageDays = ((nowMillis - playedMillis) / MILLIS_PER_DAY).coerceAtLeast(0.0)
+        scores[play.videoId] = (scores[play.videoId] ?: 0.0) + heard * 0.5.pow(ageDays / SMART_DOWNLOADS_HALF_LIFE_DAYS)
+        lastPlayed[play.videoId] = maxOf(lastPlayed[play.videoId] ?: playedMillis, playedMillis)
+    }
+    return scores.keys.sortedWith(
+        compareByDescending<String> { scores.getValue(it) }.thenByDescending { lastPlayed.getValue(it) },
+    )
 }

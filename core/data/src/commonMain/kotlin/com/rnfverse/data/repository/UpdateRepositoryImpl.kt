@@ -3,8 +3,10 @@ package com.rnfverse.data.repository
 import com.rnfverse.domain.data.model.update.UpdateData
 import com.rnfverse.domain.repository.UpdateRepository
 import com.rnfverse.domain.utils.Resource
+import com.rnfverse.data.extension.errorText
 import com.rnfverse.kotlinytmusicscraper.YouTube
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -27,7 +29,7 @@ internal class UpdateRepositoryImpl(
                         ),
                     )
                 }.onFailure {
-                    emit(Resource.Error<UpdateData>(it.localizedMessage ?: "Unknown error"))
+                    emit(Resource.Error<UpdateData>(it.errorText ?: "Unknown error"))
                 }
         }.flowOn(Dispatchers.IO)
 
@@ -51,7 +53,7 @@ internal class UpdateRepositoryImpl(
                         ),
                     )
                 }.onFailure {
-                    emit(Resource.Error<UpdateData>(it.localizedMessage ?: "Unknown error"))
+                    emit(Resource.Error<UpdateData>(it.errorText ?: "Unknown error"))
                 }
         }.flowOn(Dispatchers.IO)
 
@@ -60,6 +62,6 @@ internal class UpdateRepositoryImpl(
             youTube
                 .getFdroidSigningKeys()
                 .onSuccess { emit(Resource.Success(it)) }
-                .onFailure { emit(Resource.Error<List<String>>(it.localizedMessage ?: "Unknown error")) }
+                .onFailure { emit(Resource.Error<List<String>>(it.errorText ?: "Unknown error")) }
         }.flowOn(Dispatchers.IO)
 }

@@ -5,11 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -18,7 +14,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,10 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -87,20 +80,21 @@ import com.materialkolor.rememberDynamicColorScheme
 import com.rnfverse.domain.mediaservice.handler.RepeatState
 import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.ui.toReadableBitmap
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.extension.elapsedLabel
 import com.rnfverse.rnfmusic.extension.formatDuration
 import com.rnfverse.rnfmusic.extension.lengthLabel
 import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
 import com.rnfverse.rnfmusic.extension.isElementVisible
 import com.rnfverse.rnfmusic.extension.smoothScrimBrush
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.LyricText
 import com.rnfverse.rnfmusic.ui.component.ExplicitBadge
 import com.rnfverse.rnfmusic.ui.component.heartBurst
 import com.rnfverse.rnfmusic.ui.component.rememberHeartBurstState
 import com.rnfverse.rnfmusic.ui.component.rememberHolderPainter
-import com.rnfverse.rnfmusic.ui.icon.AddCircleOutline
-import com.rnfverse.rnfmusic.ui.icon.CheckCircle
+import com.rnfverse.rnfmusic.ui.icon.CommentOutline
 import com.rnfverse.rnfmusic.ui.icon.Favorite
 import com.rnfverse.rnfmusic.ui.icon.FavoriteBorder
 import com.rnfverse.rnfmusic.ui.icon.Headphones
@@ -115,6 +109,7 @@ import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
 import com.rnfverse.rnfmusic.ui.screen.player.content.expressive.ExpressiveTransportRow
 import com.rnfverse.rnfmusic.ui.screen.player.content.expressive.WavySeekBar
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.seed
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.UIEvent
@@ -124,8 +119,9 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.audio_output
-import rnfmusic.composeapp.generated.resources.crossfading
+import rnfmusic.composeapp.generated.resources.comments
 import rnfmusic.composeapp.generated.resources.now_playing_upper
+import rnfmusic.composeapp.generated.resources.radio_mix_upper
 
 /**
  * The Material 3 Expressive ("Tonal pills") Now Playing style.
@@ -301,30 +297,32 @@ private fun NowPlayingM3ExpressiveLayout(
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // === 4. Artwork pager — same state/sync as Classic, card presentation ===
-                HorizontalPager(
-                    state = state.artworkPagerState,
-                    modifier =
-                        Modifier
-                            .height(screenInfo.hDP.dp)
-                            .fillMaxWidth(),
-                    beyondViewportPageCount = 1,
-                    userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty(),
-                    key = { idx ->
-                        val vid = state.artworkQueue.getOrNull(idx)?.videoId.orEmpty()
-                        "artwork_${vid}_$idx"
-                    },
-                ) { page ->
-                    ExpressiveArtworkCardPage(
-                        state = state,
-                        actions = actions,
-                        page = page,
-                        topAppBarHeightDp = topAppBarHeightDp,
-                        middleLayoutPaddingDp = middleLayoutPaddingDp,
-                        showHideFullscreenOverlay = showHideFullscreenOverlay,
-                        onToggleFullscreenOverlay = {
-                            showHideFullscreenOverlay = !showHideFullscreenOverlay
+                LeftToRight {
+                    HorizontalPager(
+                        state = state.artworkPagerState,
+                        modifier =
+                            Modifier
+                                .height(screenInfo.hDP.dp)
+                                .fillMaxWidth(),
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty(),
+                        key = { idx ->
+                            val vid = state.artworkQueue.getOrNull(idx)?.videoId.orEmpty()
+                            "artwork_${vid}_$idx"
                         },
-                    )
+                    ) { page ->
+                        ExpressiveArtworkCardPage(
+                            state = state,
+                            actions = actions,
+                            page = page,
+                            topAppBarHeightDp = topAppBarHeightDp,
+                            middleLayoutPaddingDp = middleLayoutPaddingDp,
+                            showHideFullscreenOverlay = showHideFullscreenOverlay,
+                            onToggleFullscreenOverlay = {
+                                showHideFullscreenOverlay = !showHideFullscreenOverlay
+                            },
+                        )
+                    }
                 }
 
                 // === 3. Header row ===
@@ -370,7 +368,10 @@ private fun NowPlayingM3ExpressiveLayout(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = stringResource(Res.string.now_playing_upper),
+                            text =
+                                stringResource(
+                                    if (state.screenData.isRadioQueue) Res.string.radio_mix_upper else Res.string.now_playing_upper,
+                                ),
                             style = typo().bodyMedium,
                             color = Color.White,
                         )
@@ -384,7 +385,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                 Modifier
                                     .fillMaxWidth()
                                     .wrapContentHeight(align = Alignment.CenterVertically)
-                                    .basicMarquee(
+                                    .titleMarquee(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
                                     ).focusable(),
@@ -493,7 +494,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                         Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 20.dp)
-                                            .basicMarquee(
+                                            .titleMarquee(
                                                 iterations = Int.MAX_VALUE,
                                                 animationMode = MarqueeAnimationMode.Immediately,
                                             ).focusable(),
@@ -517,7 +518,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                     },
                             ) {
                                 ExpressiveTrackInfoRow(state = state, actions = actions)
-                                if (getPlatform() == Platform.Android) {
+                                if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
                                     ExpressivePlaybackControls(
                                         state = state,
                                         actions = actions,
@@ -609,7 +610,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                                                 .fillMaxWidth()
                                                                 .padding(horizontal = 20.dp)
                                                                 .padding(bottom = 4.dp)
-                                                                .basicMarquee(
+                                                                .titleMarquee(
                                                                     iterations = Int.MAX_VALUE,
                                                                     animationMode = MarqueeAnimationMode.Immediately,
                                                                 ).focusable(),
@@ -633,7 +634,7 @@ private fun NowPlayingM3ExpressiveLayout(
                                                                     .fillMaxWidth()
                                                                     .padding(horizontal = 20.dp)
                                                                     .padding(bottom = 8.dp)
-                                                                    .basicMarquee(
+                                                                    .titleMarquee(
                                                                         iterations = Int.MAX_VALUE,
                                                                         animationMode = MarqueeAnimationMode.Immediately,
                                                                     ).focusable(),
@@ -701,8 +702,8 @@ internal fun ExpressiveTrackInfoRow(
                         .diskCacheKey(state.screenData.thumbnailURL + "BIGGER")
                         .crossfade(true)
                         .build(),
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
+                placeholder = rememberHolderPainter(square = true),
+                error = rememberHolderPainter(square = true),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 modifier =
@@ -711,7 +712,7 @@ internal fun ExpressiveTrackInfoRow(
                         .width(55.dp)
                         .padding(end = 10.dp)
                         .clip(
-                            RoundedCornerShape(4.dp),
+                            ArtworkShape,
                         ).align(Alignment.CenterVertically),
             )
         }
@@ -726,7 +727,7 @@ internal fun ExpressiveTrackInfoRow(
                     Modifier
                         .fillMaxWidth()
                         .wrapContentHeight(align = Alignment.CenterVertically)
-                        .basicMarquee(
+                        .titleMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
                         ).focusable(),
@@ -753,7 +754,7 @@ internal fun ExpressiveTrackInfoRow(
                         Modifier
                             .weight(1f)
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable()
@@ -775,12 +776,7 @@ internal fun ExpressiveTrackInfoRow(
                     ),
                 modifier = Modifier.size(48.dp),
             ) {
-                Crossfade(targetState = state.likeStatus) { liked ->
-                    Icon(
-                        imageVector = if (liked) SimpIcons.CheckCircle else SimpIcons.AddCircleOutline,
-                        contentDescription = "",
-                    )
-                }
+                YouTubeLikedGlyph(liked = state.likeStatus, pending = state.youTubeLikePending, videoId = state.videoId)
             }
         }
         Spacer(modifier = Modifier.size(8.dp))
@@ -814,6 +810,25 @@ internal fun ExpressiveTrackInfoRow(
     }
 }
 
+/** On its own so that a handover, which moves the bar on every frame, recomposes the bar and nothing beside it. */
+@Composable
+private fun ExpressiveSeekBar(
+    state: NowPlayingContentState,
+    actions: NowPlayingContentActions,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    WavySeekBar(
+        // No light here: round a wave it would smear.
+        progressFraction = state.sliderHandover.shown(state.sliderValue / 100f),
+        isPlaying = state.controllerState.isPlaying,
+        activeColor = colorScheme.primary,
+        trackColor = colorScheme.secondaryContainer,
+        thumbColor = colorScheme.primary,
+        onSliderChange = actions.onSliderChange,
+        onSliderChangeFinished = actions.onSliderChangeFinished,
+    )
+}
+
 /**
  * Wavy seek bar + time row + transport — the playback half of the info block, shared with the
  * fullscreen lyrics landscape layout. Must be composed inside [NowPlayingExpressiveTheme]. Emits
@@ -826,8 +841,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
     actions: NowPlayingContentActions,
     sliderModifier: Modifier = Modifier,
     showShuffleAndRepeat: Boolean = false,
-) {
-    val colorScheme = MaterialTheme.colorScheme
+) = LeftToRight {
     Box(
         Modifier
             .padding(
@@ -835,23 +849,7 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             ).padding(horizontal = 20.dp)
             .then(sliderModifier),
     ) {
-        WavySeekBar(
-            progressFraction = state.sliderValue / 100f,
-            isPlaying = state.controllerState.isPlaying,
-            // Classic swaps the slider color to the rainbow while
-            // crossfading (state.sliderTrackColor); tonal primary
-            // otherwise.
-            activeColor =
-                if (state.timelineState.isCrossfading) {
-                    state.sliderTrackColor
-                } else {
-                    colorScheme.primary
-                },
-            trackColor = colorScheme.secondaryContainer,
-            thumbColor = colorScheme.primary,
-            onSliderChange = actions.onSliderChange,
-            onSliderChangeFinished = actions.onSliderChangeFinished,
-        )
+        ExpressiveSeekBar(state = state, actions = actions)
     }
     // Time row — same math and negative guard as Classic
     // (formatDuration renders any negative as NA:NA).
@@ -873,51 +871,13 @@ internal fun ColumnScope.ExpressivePlaybackControls(
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
         )
-        // Sweep head for the "Crossfading" shimmer, 0..1. Runs
-        // unconditionally: behind the crossfade check it would
-        // restart from zero each time the label appears (same
-        // rationale as the desktop MiniPlayer's crossfadeSweep).
-        val sweepTransition = rememberInfiniteTransition(label = "m3eCrossfadeSweep")
-        val crossfadeSweep by sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "m3eSweepHead",
+        CrossfadeLabel(
+            crossfading = state.timelineState.isCrossfading,
+            outgoingCover = state.outgoingCover,
+            incomingCover = state.incomingCover,
+            style = typo().bodyMedium,
+            light = state.crossfadeLight,
         )
-        AnimatedVisibility(
-            enter = fadeIn(),
-            exit = fadeOut(),
-            visible = state.timelineState.isCrossfading,
-        ) {
-            // Same effect as the desktop MiniPlayer label: a
-            // highlight sweeping through the glyphs via a text
-            // brush — no overlay, no clipping.
-            val shimmerSpan = 140f
-            val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
-            val labelColor = typo().bodyMedium.color
-            Text(
-                text = stringResource(Res.string.crossfading),
-                style =
-                    typo().bodyMedium.copy(
-                        brush =
-                            Brush.horizontalGradient(
-                                0f to labelColor.copy(alpha = 0.45f),
-                                // The sweep head is PURE white, not the resting label colour — the label
-                                // colour is an adaptive grey, and a grey gleam reads as no gleam at all.
-                                0.5f to Color.White,
-                                1f to labelColor.copy(alpha = 0.45f),
-                                startX = shimmerHead,
-                                endX = shimmerHead + shimmerSpan,
-                                tileMode = TileMode.Clamp,
-                            ),
-                    ),
-                textAlign = TextAlign.Center,
-            )
-        }
         Text(
             text = state.timelineState.lengthLabel(),
             style = typo().bodyMedium,
@@ -942,15 +902,15 @@ internal fun ColumnScope.ExpressivePlaybackControls(
 }
 
 /**
- * Connected button group: six 48dp slots with 3dp gaps and rounded end caps —
- * Info | Output | Shuffle | Repeat | Add-to-playlist | Queue.
+ * Connected button group: seven 48dp-tall slots with 3dp gaps and rounded end caps —
+ * Info | Output | Shuffle | Repeat | Add-to-playlist | Queue | Comments.
  */
 @Composable
 private fun ExpressiveConnectedGroup(
     state: NowPlayingContentState,
     actions: NowPlayingContentActions,
     onOpenOutput: () -> Unit,
-) {
+) = LeftToRight {
     val colorScheme = MaterialTheme.colorScheme
     val startCap = RoundedCornerShape(topStart = 24.dp, topEnd = 6.dp, bottomEnd = 6.dp, bottomStart = 24.dp)
     val endCap = RoundedCornerShape(topStart = 6.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 6.dp)
@@ -1051,12 +1011,23 @@ private fun ExpressiveConnectedGroup(
             )
         }
         ExpressiveConnectedSlot(
-            shape = endCap,
+            shape = middle,
             onClick = { actions.onShowQueue() },
         ) {
             Icon(
                 imageVector = SimpIcons.QueueMusic,
                 contentDescription = "",
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        ExpressiveConnectedSlot(
+            shape = endCap,
+            onClick = { actions.onShowComments() },
+        ) {
+            Icon(
+                imageVector = SimpIcons.CommentOutline,
+                contentDescription = stringResource(Res.string.comments),
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )

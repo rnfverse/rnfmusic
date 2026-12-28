@@ -12,6 +12,7 @@ plugins {
     alias(libs.plugins.aboutlibraries.multiplatform) apply false
     alias(libs.plugins.room) apply false
     alias(libs.plugins.sentry.gradle) apply false
+    alias(libs.plugins.google.services) apply false
     alias(libs.plugins.android.lint) apply false
     alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
@@ -51,6 +52,17 @@ subprojects {
     configurations.all {
         resolutionStrategy {
             force("com.github.TeamNewPipe:nanojson:c7a6c1c08d16b6d5ecded34758e6415e07be2166")
+
+            // Kotaml retains Kaml's com.charleskorn.kaml package. Different Maven coordinates
+            // otherwise let both copies reach DEX. Align root and platform-specific modules.
+            eachDependency {
+                if (requested.group == "com.charleskorn.kaml" &&
+                    (requested.name == "kaml" || requested.name.startsWith("kaml-"))
+                ) {
+                    useTarget("io.heapy.kotaml:${requested.name.replaceFirst("kaml", "kotaml")}:${libs.versions.kotaml.get()}")
+                    because("Kotaml and Kaml provide the same classes; use one YAML implementation")
+                }
+            }
         }
     }
 }

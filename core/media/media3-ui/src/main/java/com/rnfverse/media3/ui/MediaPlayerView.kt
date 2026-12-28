@@ -46,7 +46,9 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.rnfverse.ktorext.network.applyAppNetwork
+import okhttp3.OkHttpClient
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
@@ -72,6 +74,9 @@ import com.rnfverse.media3.ui.extension.KeepScreenOn
 import org.koin.compose.koinInject
 import org.koin.core.qualifier.named
 import kotlin.math.roundToInt
+
+/** One client for every canvas player; it reads the network settings per connection, so it follows changes. */
+private val canvasHttpClient: OkHttpClient by lazy { OkHttpClient.Builder().applyAppNetwork().build() }
 
 private val RICH_SYNC_TIMESTAMP_REGEX = Regex("""<\d{2}:\d{2}\.\d{2,3}>\s*""")
 
@@ -123,7 +128,9 @@ fun MediaPlayerView(
                 CacheDataSink
                     .Factory()
                     .setCache(canvasCache)
-            val upstreamFactory = DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory())
+            // OkHttp with the app's network settings (proxy, Secure DNS, Downloaded music only), like
+            // the song player; the stock HTTP stack would skip all three.
+            val upstreamFactory = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(canvasHttpClient))
             val downStreamFactory = FileDataSource.Factory()
             val cacheDataSourceFactory =
                 CacheDataSource
@@ -347,28 +354,23 @@ fun MediaPlayerViewWithSubtitle(
                 ) {
                     super.onMediaItemTransition(mediaItem, reason)
                     artworkUri = mediaItem?.mediaMetadata?.artworkUri?.toString()
+                    // Don't hold a stale "showArtwork = true" flag across track changes while video loads.
+                    showArtwork = false
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
                     super.onTracksChanged(tracks)
-                    if (!tracks.groups.isEmpty()) {
-                        for (arrayIndex in 0 until tracks.groups.size) {
-                            var done = false
-                            for (groupIndex in 0 until tracks.groups[arrayIndex].length) {
-                                val sampleMimeType = tracks.groups[arrayIndex].getTrackFormat(groupIndex).sampleMimeType
-                                if (sampleMimeType != null && sampleMimeType.contains("video")) {
-                                    showArtwork = false
-                                    done = true
-                                    break
-                                } else {
-                                    showArtwork = true
-                                }
-                            }
-                            if (done) {
-                                break
+                    if (tracks.groups.isEmpty()) {
+                        showArtwork = false
+                        return
+                    }
+                    val hasVideoTrack =
+                        tracks.groups.any { group ->
+                            (0 until group.length).any { idx ->
+                                group.getTrackFormat(idx).sampleMimeType?.startsWith("video/") == true
                             }
                         }
-                    }
+                    showArtwork = !hasVideoTrack
                 }
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {

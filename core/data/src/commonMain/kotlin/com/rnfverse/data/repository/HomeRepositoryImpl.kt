@@ -6,6 +6,8 @@ import com.rnfverse.data.parser.parseGenreObject
 import com.rnfverse.data.parser.parseMixedContent
 import com.rnfverse.data.parser.parseMoodsMomentObject
 import com.rnfverse.data.parser.parseNewRelease
+import com.rnfverse.domain.data.model.blocked.blocksCard
+import com.rnfverse.domain.data.model.blocked.withoutBlocked
 import com.rnfverse.domain.data.model.home.BrowsePage
 import com.rnfverse.domain.data.model.home.HomeItem
 import com.rnfverse.domain.data.model.home.chart.Chart
@@ -14,10 +16,14 @@ import com.rnfverse.domain.data.model.mood.MoodItem
 import com.rnfverse.domain.data.model.mood.MoodSection
 import com.rnfverse.domain.data.model.mood.genre.GenreObject
 import com.rnfverse.domain.data.model.mood.moodmoments.MoodsMomentObject
+import com.rnfverse.domain.data.model.radiobuilder.RadioBuilder
+import com.rnfverse.domain.data.model.radiobuilder.RadioSeed
 import com.rnfverse.domain.manager.DataStoreManager
+import com.rnfverse.domain.repository.BlockedContentRepository
 import com.rnfverse.domain.repository.HomeRepository
 import com.rnfverse.domain.utils.Resource
 import com.rnfverse.kotlinytmusicscraper.YouTube
+import com.rnfverse.kotlinytmusicscraper.pages.RadioBuilderParser
 import com.rnfverse.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -29,6 +35,7 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 
 /**
  * One resolved category cover plus when it was fetched.
@@ -51,6 +58,7 @@ private const val MOOD_ARTWORK_TTL_MILLIS = 7L * 24 * 60 * 60 * 1000
 internal class HomeRepositoryImpl(
     private val dataStoreManager: DataStoreManager,
     private val youTube: YouTube,
+    private val blockedContentRepository: BlockedContentRepository,
 ) : HomeRepository {
     /**
      * Same posture as the Room converters: a cache written by an older build must not crash the
@@ -65,7 +73,7 @@ internal class HomeRepositoryImpl(
         params: String?,
         viewString: String,
         songString: String,
-    ): Flow<Resource<Pair<String?, List<HomeItem>>>> =
+    ): Flow<Resource<Triple<String?, List<HomeItem>, String?>>> =
         flow {
             runCatching {
                 val limit = dataStoreManager.homeLimit.first()
@@ -203,9 +211,10 @@ internal class HomeRepositoryImpl(
 //                                }
 //                        }
                         Logger.d("Repository", "List size: ${list.size}")
-                        emit(Resource.Success(continueParam to list.toList()))
+                        val background = result.background?.musicThumbnailRenderer?.getThumbnailUrl()
+                        emit(Resource.Success(Triple(continueParam, list.toList().withoutBlocked(blockedContentRepository.blocked.first()), background)))
                     }.onFailure { error ->
-                        emit(Resource.Error<Pair<String?, List<HomeItem>>>(error.message.toString()))
+                        emit(Resource.Error<Triple<String?, List<HomeItem>, String?>>(error.message.toString()))
                     }
             }
         }.flowOn(Dispatchers.IO)
@@ -235,7 +244,7 @@ internal class HomeRepositoryImpl(
                         viewString,
                         songString,
                     )
-                emit(Resource.Success(newContinueParam to list))
+                emit(Resource.Success(newContinueParam to list.withoutBlocked(blockedContentRepository.blocked.first())))
             }.onFailure {
                 emit(Resource.Error<Pair<String?, List<HomeItem>>>(it.message.toString()))
             }
@@ -249,7 +258,11 @@ internal class HomeRepositoryImpl(
             youTube
                 .newRelease()
                 .onSuccess { result ->
-                    emit(Resource.Success<List<HomeItem>>(parseNewRelease(result, newReleaseString, musicVideoString)))
+                    emit(
+                        Resource.Success<List<HomeItem>>(
+                            parseNewRelease(result, newReleaseString, musicVideoString).withoutBlocked(blockedContentRepository.blocked.first()),
+                        ),
+                    )
                 }.onFailure { error ->
                     emit(Resource.Error<List<HomeItem>>(error.message.toString()))
                 }
@@ -407,11 +420,13 @@ internal class HomeRepositoryImpl(
     override fun getBrowsePage(
         browseId: String,
         params: String?,
+        songString: String,
     ): Flow<Resource<BrowsePage>> =
         flow {
             youTube
-                .browse(browseId = browseId, params = params)
+                .browse(browseId = browseId, params = params, songString = songString)
                 .onSuccess { result ->
+                    val blocked = blockedContentRepository.blocked.first()
                     emit(
                         Resource.Success(
                             BrowsePage(
@@ -420,7 +435,8 @@ internal class HomeRepositoryImpl(
                                     result.items
                                         .flatMap { it.items }
                                         .distinctBy { it.id }
-                                        .map { it.toHomeContent() },
+                                        .map { it.toHomeContent() }
+                                        .filterNot { blocked.blocksCard(it) },
                                 moods =
                                     result.items.flatMap { it.moods }.map { item ->
                                         MoodItem(
@@ -436,4 +452,23 @@ internal class HomeRepositoryImpl(
                     emit(Resource.Error<BrowsePage>(e.message.toString()))
                 }
         }.flowOn(Dispatchers.IO)
+
+    override fun getRadioBuilder(): Flow<Resource<RadioBuilder>> =
+        flow {
+            youTube
+                .radioBuilder()
+                .onSuccess { emit(Resource.Success(it)) }
+                .onFailure { e ->
+                    Logger.w("RadioBuilder", "Radio builder failed: ${e.message}")
+                    emit(Resource.Error<RadioBuilder>(e.message.toString()))
+                }
+        }.flowOn(Dispatchers.IO)
+
+    override fun radioId(
+        seedTokens: List<String>,
+        selectedChipIds: List<String>,
+    ): String? = RadioBuilderParser.radioId(seedTokens, selectedChipIds)
+
+    override suspend fun radioGenres(videoIds: List<String>): List<RadioSeed> =
+        withContext(Dispatchers.IO) { youTube.radioGenres(videoIds) }
 }

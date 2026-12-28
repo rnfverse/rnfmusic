@@ -4,12 +4,14 @@ import androidx.lifecycle.viewModelScope
 import com.rnfverse.common.SELECTED_LANGUAGE
 import com.rnfverse.common.SUPPORTED_LANGUAGE
 import com.rnfverse.domain.data.entities.SongEntity
+import com.rnfverse.domain.data.model.blocked.withoutBlocked
 import com.rnfverse.domain.data.model.home.HomeDataCombine
 import com.rnfverse.domain.data.model.home.HomeItem
 import com.rnfverse.domain.data.model.home.chart.Chart
 import com.rnfverse.domain.data.model.mood.Mood
 import com.rnfverse.domain.manager.DataStoreManager
 import com.rnfverse.domain.manager.DataStoreManager.Values.TRUE
+import com.rnfverse.domain.repository.BlockedContentRepository
 import com.rnfverse.domain.repository.HomeRepository
 import com.rnfverse.domain.utils.Resource
 import com.rnfverse.logger.Logger
@@ -33,10 +35,15 @@ import rnfmusic.composeapp.generated.resources.music_video
 import rnfmusic.composeapp.generated.resources.new_release
 import rnfmusic.composeapp.generated.resources.song
 import rnfmusic.composeapp.generated.resources.view_count
+import com.rnfverse.domain.manager.NetworkPrefs
+import com.rnfverse.ktorext.network.AppNetwork
+import kotlinx.coroutines.flow.map
+import com.rnfverse.domain.manager.DataStoreManager.Values.FALSE
 
 class HomeViewModel(
     private val dataStoreManager: DataStoreManager,
     private val homeRepository: HomeRepository,
+    private val blockedContentRepository: BlockedContentRepository,
 ) : BaseViewModel() {
     private val _homeItemList: MutableStateFlow<List<HomeItem>> =
         MutableStateFlow(arrayListOf())
@@ -54,6 +61,7 @@ class HomeViewModel(
     val accountInfo: StateFlow<Pair<String?, String?>?> = _accountInfo
 
     private var homeJob: Job? = null
+    private var prefetchJob: Job? = null
 
     val showSnackBarErrorState = MutableSharedFlow<String>()
 
@@ -86,15 +94,56 @@ class HomeViewModel(
     private val _mainHomeThumbnail: MutableStateFlow<String?> = MutableStateFlow(null)
     val mainHomeThumbnail: StateFlow<String?> = _mainHomeThumbnail
 
+    // The page background image YouTube sends with Home, null when it sends none.
+    private val _homeBackground: MutableStateFlow<String?> = MutableStateFlow(null)
+    val homeBackground: StateFlow<String?> = _homeBackground
+
+    // Downloaded music only: Home shows its own state instead of the feed.
+    private val _offlineOnly = MutableStateFlow(false)
+    val offlineOnly: StateFlow<Boolean> = _offlineOnly
+
+    fun turnOffOfflineOnly() {
+        viewModelScope.launch { dataStoreManager.putString(NetworkPrefs.OFFLINE_ONLY, FALSE) }
+    }
+
     init {
-        if (runBlocking { dataStoreManager.cookie.first() }.isEmpty() &&
-            runBlocking {
-                dataStoreManager.shouldShowLogInRequiredAlert.first() == TRUE
+        viewModelScope.launch {
+            val loggedIn = dataStoreManager.cookie.first().isNotEmpty()
+            val openCountKey = "yt_warning_open_count"
+            val dismissedKey = "yt_warning_last_dismissed_ms"
+            if (loggedIn) {
+                dataStoreManager.putString(openCountKey, "0")
+                dataStoreManager.putString(dismissedKey, "0")
+            } else if (dataStoreManager.shouldShowLogInRequiredAlert.first() == TRUE) {
+                val opens = (dataStoreManager.getString(openCountKey).first()?.toIntOrNull() ?: 0) + 1
+                dataStoreManager.putString(openCountKey, opens.toString())
+                val lastDismissed = dataStoreManager.getString(dismissedKey).first()?.toLongOrNull() ?: 0L
+                val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                // Show on the 2nd app open (after first close + reopen). If cancelled, wait 1 full day.
+                if (opens >= 2 && (lastDismissed == 0L || now - lastDismissed >= 24L * 60L * 60L * 1000L)) {
+                    _showLogInAlert.update { true }
+                }
             }
-        ) {
-            _showLogInAlert.update { true }
         }
         homeJob = Job()
+        viewModelScope.launch {
+            dataStoreManager.getString(NetworkPrefs.OFFLINE_ONLY).map { it == TRUE }.distinctUntilChanged().collect { on ->
+                val wasOn = _offlineOnly.value
+                _offlineOnly.value = on
+                if (wasOn && !on) {
+                    // The network gate opens when AppNetwork hears of it, which can be a moment after this.
+                    AppNetwork.settings.first { !it.offlineOnly }
+                    getHomeItemList(params.value)
+                }
+            }
+        }
+        // A page arrives without what was blocked before it; this takes out what is blocked while it is up.
+        viewModelScope.launch {
+            blockedContentRepository.blocked.collect { blocked ->
+                _homeItemList.update { it.withoutBlocked(blocked) }
+                _newRelease.update { it.withoutBlocked(blocked) }
+            }
+        }
         viewModelScope.launch {
             regionCodeChart.value = dataStoreManager.chartKey.first()
             exploreChart(regionCodeChart.value ?: "ZZ")
@@ -173,6 +222,8 @@ class HomeViewModel(
     fun doneShowLogInAlert(neverShowAgain: Boolean = false) {
         viewModelScope.launch {
             _showLogInAlert.update { false }
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            dataStoreManager.putString("yt_warning_last_dismissed_ms", now.toString())
             if (neverShowAgain) {
                 dataStoreManager.setShouldShowLogInRequiredAlert(false)
             }
@@ -189,6 +240,7 @@ class HomeViewModel(
             }
         regionCode = runBlocking { dataStoreManager.location.first() }
         homeJob?.cancel()
+        prefetchJob?.cancel()
         homeJob =
             viewModelScope.launch {
                 combine(
@@ -215,6 +267,7 @@ class HomeViewModel(
                         is Resource.Success -> {
                             _continuation.value = home.data?.first
                             _homeItemList.value = home.data?.second ?: listOf()
+                            _homeBackground.value = home.data?.third
                         }
 
                         else -> {
@@ -226,6 +279,8 @@ class HomeViewModel(
                         _homeListState.value = ListState.PAGINATION_EXHAUST
                     } else {
                         _homeListState.value = ListState.IDLE
+                        // Page one is on screen: load the next pages behind it.
+                        if (home is Resource.Success) prefetchHomePages()
                     }
                     when (chart) {
                         is Resource.Success -> {
@@ -285,6 +340,48 @@ class HomeViewModel(
     /** A shelf's "Play all": YouTube's own finite queue of that shelf's songs. */
     fun playAll(item: HomeItem) {
         item.playAllEndpoint?.let { playFromEndpoint(it, item.title) }
+    }
+
+    /**
+     * Right after the first page shows, keeps loading the next pages of YouTube's feed in the background, up to
+     * the Home limit (5 by default), the way SimpMusic does. Without it only page one ever arrived, and the
+     * shelves further down (New release, From the community, Trending songs, Featured playlist, a row for one
+     * artist) only came if you scrolled to the very bottom, page after page. The state stays PAGINATING while
+     * it runs, so the scroll-to-the-end loader does not start a second request beside it.
+     */
+    private fun prefetchHomePages() {
+        prefetchJob?.cancel()
+        prefetchJob =
+            viewModelScope.launch {
+                val pages = dataStoreManager.homeLimit.first()
+                repeat(pages) {
+                    val token = _continuation.value
+                    if (token.isNullOrEmpty()) {
+                        _homeListState.value = ListState.PAGINATION_EXHAUST
+                        return@launch
+                    }
+                    _homeListState.value = ListState.PAGINATING
+                    val next =
+                        homeRepository
+                            .getHomeDataContinue(token, getString(Res.string.view_count), getString(Res.string.song))
+                            .first()
+                    when (next) {
+                        is Resource.Success -> {
+                            _continuation.value = next.data?.first
+                            _homeItemList.update { it + (next.data?.second ?: listOf()) }
+                        }
+
+                        is Resource.Error -> {
+                            Logger.w(tag, "prefetchHomePages: ${next.message}")
+                            _continuation.value = null
+                            _homeListState.value = ListState.PAGINATION_EXHAUST
+                            return@launch
+                        }
+                    }
+                }
+                _homeListState.value =
+                    if (_continuation.value.isNullOrEmpty()) ListState.PAGINATION_EXHAUST else ListState.IDLE
+            }
     }
 
     fun getContinueHomeItem(continuation: String?) {

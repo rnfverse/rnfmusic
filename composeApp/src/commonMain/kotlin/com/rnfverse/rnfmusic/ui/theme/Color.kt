@@ -1,5 +1,7 @@
 package com.rnfverse.rnfmusic.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
 // ===== Brand =====
@@ -8,7 +10,7 @@ import androidx.compose.ui.graphics.Color
  * Brand seed color. The whole Material 3 ColorScheme is generated from this
  * color at runtime — see [AppTheme].
  */
-val seed = Color(0xFF8ECAE6)
+val seed = Color(0xFF7C5CFF)
 
 // ===== Semantic colors (not derivable from the color scheme) =====
 
@@ -35,18 +37,10 @@ val blackMoreOverlay = Color(0x8f242424)
 
 val desktopWindowDark = Color(0xFF000000)
 val desktopWindowLight = Color(0xFFFFFFFF)
-val desktopPanelDark = Color(0xFF121212)
-
-// ===== Desktop window controls =====
-// The macOS traffic lights. Fixed by convention rather than by theme — users read these by
-// colour, so they stay the same in light and dark.
-
-val windowCloseButton = Color(0xFFFF605C)
-val windowCloseButtonHover = Color(0xFFE54942)
-val windowMinimiseButton = Color(0xFFFFBD44)
-val windowMinimiseButtonHover = Color(0xFFE5A93D)
-val windowMaximiseButton = Color(0xFF00CA4E)
-val windowMaximiseButtonHover = Color(0xFF00B344)
+// Under the AMOLED theme the panels go pure black with the window, like every other page.
+val desktopPanelDark: Color
+    @Composable @ReadOnlyComposable
+    get() = if (LocalIsAmoled.current) Color.Black else Color(0xFF121212)
 
 // ===== Legacy — do not add new usages =====
 

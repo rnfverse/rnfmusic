@@ -50,7 +50,19 @@ interface MediaPlayerHandler {
     // Sleep timer
     fun sleepStart(minutes: Int)
 
+    /** Stops at the end of the [count]th song, the one playing now being the first. A song skipped counts. */
+    fun sleepAfterSongs(count: Int)
+
+    /** Stops after the last song of the queue: no radio is added to it and Repeat all does not start it over. */
+    fun sleepAtQueueEnd()
+
     fun sleepStop()
+
+    /** The user asked for [videoId] itself, outside [loadMediaItem]: "Skip disliked songs" lets it play. */
+    fun onSongChosen(videoId: String)
+
+    /** The user disliked [videoId] by hand: "Skip disliked songs" may now leave it even if they picked it themselves. */
+    fun onSongDisliked(videoId: String)
 
     // Media management
     fun removeMediaItem(position: Int)
@@ -79,7 +91,8 @@ interface MediaPlayerHandler {
     fun resetCrossfade()
 
     // Queue management
-    fun shufflePlaylist(randomTrackIndex: Int = 0)
+    /** Shuffles the local playlist in the queue after [firstRowId], the playlist row already playing. */
+    fun shufflePlaylist(firstRowId: Int)
 
     fun loadMore()
 
@@ -268,9 +281,12 @@ data class NowPlayingTrackState(
     }
 }
 
+/** One of three timers runs at a time: [timeRemaining] minutes, [songsLeft] songs (the playing one included), or [atQueueEnd]. */
 data class SleepTimerState(
     val isDone: Boolean,
     val timeRemaining: Int,
+    val songsLeft: Int = 0,
+    val atQueueEnd: Boolean = false,
 )
 
 data class QueueData(
@@ -375,9 +391,13 @@ enum class AddToQueueBlock {
  * Decided by the id alone, not the type: a mix opened from its playlist page is queued as
  * [PlaylistType.PLAYLIST] and still never ends. [AddToQueueBlock.RADIO] wins when both apply, since
  * turning Endless queue off would not lift the block then.
+ *
+ * An empty queue is never blocked: nothing is playing yet, and Add to queue there starts the queue
+ * and plays it (#2596).
  */
 fun QueueData?.addToQueueBlock(endlessQueue: Boolean): AddToQueueBlock? =
     when {
+        this == null || data.listTracks.isEmpty() -> null
         this?.data?.playlistId?.isEndlessQueueId() == true -> AddToQueueBlock.RADIO
         endlessQueue -> AddToQueueBlock.ENDLESS_QUEUE
         else -> null
@@ -400,6 +420,9 @@ sealed class ToastType(
     extra: String? = null,
 ) {
     data object ExplicitContent : ToastType()
+
+    /** Downloaded music only is on and the track asked for is not downloaded. */
+    data object NotDownloaded : ToastType()
 
     data class PlayerError(
         val error: String,

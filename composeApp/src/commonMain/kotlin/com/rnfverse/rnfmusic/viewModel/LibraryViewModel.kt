@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.viewModel
 
+import com.rnfverse.rnfmusic.extension.removeIfCompat
 import androidx.lifecycle.viewModelScope
 import com.rnfverse.common.Config
 import com.rnfverse.common.LibraryChipType
@@ -7,6 +8,7 @@ import com.rnfverse.domain.data.entities.AlbumEntity
 import com.rnfverse.domain.data.entities.LocalPlaylistEntity
 import com.rnfverse.domain.data.entities.PlaylistEntity
 import com.rnfverse.domain.data.entities.SongEntity
+import com.rnfverse.domain.data.model.library.LibraryCollectionPreview
 import com.rnfverse.domain.data.model.library.LibraryOverview
 import com.rnfverse.domain.data.model.searchResult.playlists.PlaylistsResult
 import com.rnfverse.domain.data.type.ChartItem
@@ -17,6 +19,7 @@ import com.rnfverse.domain.extension.now
 import com.rnfverse.domain.manager.DataStoreManager
 import com.rnfverse.domain.repository.AlbumRepository
 import com.rnfverse.domain.repository.AnalyticsRepository
+import com.rnfverse.domain.repository.CacheRepository
 import com.rnfverse.domain.repository.CommonRepository
 import com.rnfverse.domain.repository.LocalPlaylistRepository
 import com.rnfverse.domain.repository.PlaylistRepository
@@ -65,6 +68,7 @@ class LibraryViewModel(
     private val localPlaylistRepository: LocalPlaylistRepository,
     private val albumRepository: AlbumRepository,
     private val podcastRepository: PodcastRepository,
+    private val cacheRepository: CacheRepository,
 ) : BaseViewModel() {
     private val _currentScreen: MutableStateFlow<LibraryChipType> = MutableStateFlow(LibraryChipType.YOUR_LIBRARY)
     val currentScreen: StateFlow<LibraryChipType> get() = _currentScreen.asStateFlow()
@@ -127,6 +131,17 @@ class LibraryViewModel(
     private val _libraryOverview: MutableStateFlow<LibraryOverview?> = MutableStateFlow(null)
     val libraryOverview: StateFlow<LibraryOverview?> get() = _libraryOverview.asStateFlow()
 
+    /**
+     * The Cached card's count and newest artwork. Kept apart from [libraryOverview] because the
+     * player cache is no table to observe: the screen asks again each time it is shown.
+     */
+    private val _cachedPreview: MutableStateFlow<LibraryCollectionPreview?> = MutableStateFlow(null)
+    val cachedPreview: StateFlow<LibraryCollectionPreview?> get() = _cachedPreview.asStateFlow()
+
+    /** The Replay Mix card's count and top artwork, read each time the screen is shown: it changes daily. */
+    private val _replayMixPreview: MutableStateFlow<LibraryCollectionPreview?> = MutableStateFlow(null)
+    val replayMixPreview: StateFlow<LibraryCollectionPreview?> get() = _replayMixPreview.asStateFlow()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val youtubeLoggedIn = dataStoreManager.loggedIn.mapLatest { it == DataStoreManager.TRUE }
 
@@ -164,6 +179,21 @@ class LibraryViewModel(
         }
     }
 
+    fun refreshCachedPreview() {
+        viewModelScope.launch {
+            val songs = loadCachedSongs(cacheRepository, songRepository)
+            // The same three the other cards fan out.
+            _cachedPreview.value = LibraryCollectionPreview(songs.size, songs.mapNotNull { it.thumbnails }.take(3))
+        }
+    }
+
+    fun refreshReplayMixPreview() {
+        viewModelScope.launch {
+            val songs = loadReplayMixSongs(analyticsRepository, songRepository)
+            _replayMixPreview.value = LibraryCollectionPreview(songs.size, songs.mapNotNull { it.thumbnails }.take(3))
+        }
+    }
+
     fun setCurrentScreen(chipType: LibraryChipType) {
         screenChosen = true
         _currentScreen.value = chipType
@@ -183,9 +213,9 @@ class LibraryViewModel(
                     }.let {
                         temp.remove(it)
                     }
-                temp.removeIf { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
+                temp.removeIfCompat { it is SongEntity && it.inLibrary == Config.REMOVED_SONG_DATE_TIME }
                 if (dataStoreManager.loggedIn.first() == DataStoreManager.TRUE) {
-                    temp.removeIf { it is PlaylistEntity && it.id == "LM" }
+                    temp.removeIfCompat { it is PlaylistEntity && it.id == "LM" }
                     temp.add(
                         PlaylistEntity(
                             title = getString(Res.string.youtube_liked_music),
@@ -214,8 +244,9 @@ class LibraryViewModel(
     fun getYouTubeMixedForYou() {
         _youTubeMixForYou.value = LocalResource.Loading()
         viewModelScope.launch {
-            playlistRepository.getMixedForYou().collect { data ->
-                _youTubeMixForYou.value = LocalResource.Success(data ?: emptyList())
+            playlistRepository.getMixedForYou().collect { res ->
+                if (res is Resource.Error) makeToast(res.message)
+                _youTubeMixForYou.value = LocalResource.Success(res.data ?: emptyList())
             }
         }
     }

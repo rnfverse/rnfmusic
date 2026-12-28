@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.component
 
+import com.rnfverse.rnfmusic.ui.component.share.ShareCardItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -12,7 +13,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,7 +76,9 @@ import com.rnfverse.domain.data.type.ArtistType
 import com.rnfverse.domain.data.type.PlaylistType
 import com.rnfverse.domain.repository.SongRepository
 import com.rnfverse.domain.utils.connectArtists
+import com.rnfverse.domain.utils.isLive
 import com.rnfverse.domain.utils.toListName
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.ui.icon.Add
 import com.rnfverse.rnfmusic.ui.icon.Check
 import com.rnfverse.rnfmusic.ui.icon.DownloadForOffline
@@ -86,10 +88,10 @@ import com.rnfverse.rnfmusic.ui.icon.PushPin
 import com.rnfverse.rnfmusic.ui.icon.QueueMusic
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.icon.SkipNext
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.LocalForceDarkText
 import com.rnfverse.rnfmusic.ui.theme.seed
 import com.rnfverse.rnfmusic.ui.theme.typo
-import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -97,6 +99,7 @@ import org.koin.compose.koinInject
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.add_to_queue
 import rnfmusic.composeapp.generated.resources.album
+import rnfmusic.composeapp.generated.resources.artist_single
 import rnfmusic.composeapp.generated.resources.artists
 import rnfmusic.composeapp.generated.resources.play_next
 import rnfmusic.composeapp.generated.resources.playlist
@@ -137,10 +140,13 @@ fun SongFullWidthItems(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val songRepository: SongRepository = koinInject<SongRepository>()
-    val downloadState by songRepository
+    val storedSong by songRepository
         .getSongAsFlow(songEntity?.videoId ?: track?.videoId ?: "")
-        .mapNotNull { it?.downloadState }
-        .collectAsState(initial = DownloadState.STATE_NOT_DOWNLOADED)
+        .collectAsState(initial = null)
+    val downloadState = storedSong?.downloadState ?: DownloadState.STATE_NOT_DOWNLOADED
+    // The list's own model says what its source said; the stored row adds what playback learned
+    // since, which is the only way a queue row is marked — the queue response shows no LIVE chip.
+    val isLive = track?.isLive == true || songEntity?.isLive == true || storedSong?.isLive == true
     val offsetX = remember { Animatable(initialValue = 0f) }
     var heightDp by remember { mutableStateOf(0.dp) }
 
@@ -293,7 +299,7 @@ fun SongFullWidthItems(
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
-                                        .clip(RoundedCornerShape(4.dp)),
+                                        .clip(ArtworkShape),
                             )
                         } else {
                             Text(
@@ -321,7 +327,7 @@ fun SongFullWidthItems(
                             Modifier
                                 .fillMaxWidth()
                                 .wrapContentHeight(align = Alignment.CenterVertically)
-                                .basicMarquee(
+                                .titleMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
                                 ).focusable(),
@@ -357,6 +363,8 @@ fun SongFullWidthItems(
                                 Spacer(modifier = Modifier.width(5.dp))
                             }
                         }
+                        // Ahead of the artist, as on Home's cards.
+                        if (isLive) LiveBadge(modifier = Modifier.padding(end = 6.dp))
                         Text(
                             text =
                                 (
@@ -370,7 +378,7 @@ fun SongFullWidthItems(
                                 Modifier
                                     .fillMaxWidth()
                                     .wrapContentHeight(align = Alignment.CenterVertically)
-                                    .basicMarquee(
+                                    .titleMarquee(
                                         iterations = Int.MAX_VALUE,
                                         animationMode = MarqueeAnimationMode.Immediately,
                                     ).focusable(),
@@ -454,7 +462,7 @@ fun SuggestItems(
                                 Modifier
                                     .wrapContentHeight()
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp)),
+                                    .clip(ArtworkShape),
                         )
                     }
                 }
@@ -474,28 +482,31 @@ fun SuggestItems(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable(),
                 )
-                Text(
-                    text =
-                        (
-                            track.artists?.toListName()?.connectArtists()
-                        ) ?: "",
-                    style = typo().bodySmall,
-                    maxLines = 1,
-                    color = subtitleColor,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                animationMode = MarqueeAnimationMode.Immediately,
-                            ).focusable(),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (track.isLive) LiveBadge(modifier = Modifier.padding(end = 6.dp))
+                    Text(
+                        text =
+                            (
+                                track.artists?.toListName()?.connectArtists()
+                            ) ?: "",
+                        style = typo().bodySmall,
+                        maxLines = 1,
+                        color = subtitleColor,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight(align = Alignment.CenterVertically)
+                                .titleMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    animationMode = MarqueeAnimationMode.Immediately,
+                                ).focusable(),
+                    )
+                }
             }
             RippleIconButton(
                 imageVector = SimpIcons.Add,
@@ -508,6 +519,7 @@ fun SuggestItems(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistFullWidthItems(
     data: PlaylistType,
@@ -517,6 +529,40 @@ fun PlaylistFullWidthItems(
     forceDark: Boolean = LocalForceDarkText.current,
 ) {
     val contentColor = if (forceDark) Color.White else MaterialTheme.colorScheme.onSurface
+    // Playlists and radios get Like and Share behind a ⋯, as a song row does; albums, podcasts
+    // and local playlists keep the row as it was. The id is the one the row opens, which is also the
+    // id the playlist page saves under.
+    val menuTarget: PlaylistEntity? =
+        when (data) {
+            is PlaylistEntity -> data
+            is PlaylistsResult ->
+                if (data.resultType == "Podcast") {
+                    null
+                } else {
+                    PlaylistEntity(
+                        id = data.browseId,
+                        title = data.title,
+                        author = data.author,
+                        thumbnails = data.thumbnails.lastOrNull()?.url ?: "",
+                    )
+                }
+            else -> null
+        }
+    var showMenu by remember { mutableStateOf(false) }
+    if (showMenu && menuTarget != null) {
+        PlaylistBottomSheet(
+            onDismiss = { showMenu = false },
+            playlistId = menuTarget.id,
+            playlistName = menuTarget.title,
+            saveAs = menuTarget,
+            shareCard =
+                ShareCardItem(
+                    title = menuTarget.title,
+                    subtitle = listOfNotNull(stringResource(Res.string.playlist), menuTarget.author).filter { it.isNotBlank() }.joinToString(" · "),
+                    artworkUrl = menuTarget.thumbnails,
+                ),
+        )
+    }
     val subtitleColor = if (forceDark) Color(0xC4FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier =
@@ -608,7 +654,7 @@ fun PlaylistFullWidthItems(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(4.dp)),
+                            .clip(ArtworkShape),
                 )
             }
             Column(
@@ -626,7 +672,7 @@ fun PlaylistFullWidthItems(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable(),
@@ -653,7 +699,7 @@ fun PlaylistFullWidthItems(
                             Modifier
                                 .fillMaxWidth()
                                 .wrapContentHeight(align = Alignment.CenterVertically)
-                                .basicMarquee(
+                                .titleMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
                                 ).focusable(),
@@ -670,7 +716,7 @@ fun PlaylistFullWidthItems(
                             Modifier
                                 .fillMaxWidth()
                                 .wrapContentHeight(align = Alignment.CenterVertically)
-                                .basicMarquee(
+                                .titleMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
                                 ).focusable(),
@@ -679,6 +725,11 @@ fun PlaylistFullWidthItems(
             }
             if (rightView != null) {
                 rightView()
+            }
+            if (menuTarget != null) {
+                RippleIconButton(imageVector = SimpIcons.MoreVert, fillMaxSize = false, tint = contentColor) {
+                    showMenu = true
+                }
             }
         }
     }
@@ -713,24 +764,22 @@ fun ArtistFullWidthItems(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(modifier = Modifier.width(8.dp))
-            Box(modifier = Modifier.size(48.dp)) {
+            // Like YouTube Music: a round picture asked for as a square, centred on the face or logo.
+            Box(modifier = Modifier.size(56.dp).clip(CircleShape)) {
                 AsyncImage(
                     model =
                         ImageRequest
                             .Builder(LocalPlatformContext.current)
-                            .data(thumbnails)
+                            .data(thumbnails.asSquareArtistImage())
                             .diskCachePolicy(CachePolicy.ENABLED)
-                            .diskCacheKey(thumbnails)
+                            .diskCacheKey(thumbnails.asSquareArtistImage())
                             .crossfade(true)
                             .build(),
                     placeholder = rememberHolderPainter(),
                     error = rememberHolderPainter(),
                     contentDescription = null,
-                    contentScale = ContentScale.FillHeight,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             Column(
@@ -748,14 +797,14 @@ fun ArtistFullWidthItems(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable(),
                 )
 
                 Text(
-                    text = stringResource(Res.string.artists),
+                    text = stringResource(Res.string.artist_single),
                     style = typo().bodySmall,
                     maxLines = 1,
                     color = subtitleColor,
@@ -763,7 +812,7 @@ fun ArtistFullWidthItems(
                         Modifier
                             .fillMaxWidth()
                             .wrapContentHeight(align = Alignment.CenterVertically)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable(),

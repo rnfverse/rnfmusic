@@ -44,6 +44,7 @@ import com.rnfverse.rnfmusic.ui.component.PlaylistFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.RippleIconButton
 import com.rnfverse.rnfmusic.ui.component.SongFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.selection.SelectedSongsBottomSheet
+import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionAction
 import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionTopAppBar
 import com.rnfverse.rnfmusic.ui.component.selection.rememberSongSelectionState
 import com.rnfverse.rnfmusic.ui.icon.ArrowBackIosNew
@@ -52,6 +53,9 @@ import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.theme.typo
+import com.rnfverse.rnfmusic.ui.icon.Delete
+import rnfmusic.composeapp.generated.resources.remove_from_history
+import rnfmusic.composeapp.generated.resources.removed_from_history
 import com.rnfverse.rnfmusic.viewModel.RecentlySongsViewModel
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
 import com.rnfverse.rnfmusic.viewModel.SongSelectionViewModel
@@ -277,9 +281,27 @@ fun RecentlySongsScreen(
     }
     if (showSelectionSheet) {
         val selectedIds = selectionState.selected.toList()
+        val removeLabel = stringResource(Res.string.remove_from_history)
+        val removedMessage = stringResource(Res.string.removed_from_history)
         SelectedSongsBottomSheet(
             count = selectedIds.size,
             onDismiss = { showSelectionSheet = false },
+            extraActions =
+                listOf(
+                    SongSelectionAction(
+                        icon = SimpIcons.Delete,
+                        label = removeLabel,
+                        tint = Color(0xFFFF6B6B),
+                        onClick = {
+                            showSelectionSheet = false
+                            viewModel.deleteFromHistory(selectedIds) {
+                                recentlyItems.refresh()
+                                viewModel.makeToast(removedMessage)
+                            }
+                            selectionState.exit()
+                        },
+                    ),
+                ),
             onPlayNext = {
                 selectionViewModel.playNext(selectedIds)
                 selectionState.exit()

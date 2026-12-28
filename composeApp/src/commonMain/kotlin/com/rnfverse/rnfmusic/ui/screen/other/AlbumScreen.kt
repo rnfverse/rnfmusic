@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.screen.other
 
+import com.rnfverse.rnfmusic.ui.component.share.ShareCardItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
@@ -9,7 +10,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +68,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kmpalette.rememberPaletteState
 import com.kyant.backdrop.highlight.Highlight
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
 import com.rnfverse.rnfmusic.extension.barBlurStyle
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.ui.component.DownloadingIndicator
 import com.rnfverse.domain.data.entities.DownloadState
 import com.rnfverse.domain.data.model.browse.album.Track
@@ -79,6 +82,7 @@ import com.rnfverse.rnfmusic.expect.ui.toImageBitmap
 import com.rnfverse.rnfmusic.extension.artworkScrimBrush
 import com.rnfverse.rnfmusic.extension.getColorFromPalette
 import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
 import com.rnfverse.rnfmusic.extension.rememberPaletteColor
 import com.rnfverse.rnfmusic.ui.component.AddToPlaylistModalBottomSheet
 import com.rnfverse.rnfmusic.ui.component.CenterLoadingBox
@@ -105,6 +109,7 @@ import com.rnfverse.rnfmusic.ui.icon.Shuffle
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.seed
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.AlbumViewModel
@@ -436,7 +441,7 @@ fun AlbumScreen(
                                                         modifier =
                                                             Modifier
                                                                 .size(280.dp)
-                                                                .clip(RoundedCornerShape(8.dp)),
+                                                                .clip(ArtworkShape),
                                                     )
                                                     Column(
                                                         modifier = Modifier.weight(1f),
@@ -903,9 +908,11 @@ fun AlbumScreen(
                                             vertical = 8.dp,
                                         ),
                                 )
+                                val otherVersionRowState = rememberLazyListState()
                                 LazyRow(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp).mouseDragScroll(otherVersionRowState),
+                                    state = otherVersionRowState,
                                 ) {
                                     items(uiState.otherVersion) { album ->
                                         HomeItemContentPlaylist(
@@ -929,6 +936,10 @@ fun AlbumScreen(
                         EndOfPage()
                     }
                 }
+                VerticalScrollBar(
+                    scrollState = lazyState,
+                    modifier = Modifier.padding(bottom = DesktopMiniPlayerClearance),
+                )
                 AnimatedVisibility(
                     visible = shouldHideTopBar && !selectionState.isActive,
                     enter = fadeIn() + slideInVertically(),
@@ -945,7 +956,7 @@ fun AlbumScreen(
                                         .fillMaxWidth()
                                         .wrapContentHeight(
                                             align = Alignment.CenterVertically,
-                                        ).basicMarquee(
+                                        ).titleMarquee(
                                             iterations = Int.MAX_VALUE,
                                             animationMode = MarqueeAnimationMode.Immediately,
                                         ).focusable(),
@@ -1040,7 +1051,7 @@ fun AlbumScreen(
                 if (albumBottomSheetShow) {
                     PlaylistBottomSheet(
                         onDismiss = { albumBottomSheetShow = false },
-                        playlistId = browseId,
+                        playlistId = uiState.audioPlaylistId.ifEmpty { browseId },
                         playlistName = uiState.title,
                         isYourYouTubePlaylist = false,
                         onSaveToLocal = {},
@@ -1049,6 +1060,12 @@ fun AlbumScreen(
                                 uiState.listTrack.toCollection(arrayListOf()),
                             )
                         },
+                        shareCard =
+                            ShareCardItem(
+                                title = uiState.title,
+                                subtitle = listOf(stringResource(Res.string.album), uiState.artist.name).filter { it.isNotBlank() }.joinToString(" · "),
+                                artworkUrl = uiState.thumbnail,
+                            ),
                     )
                 }
             }

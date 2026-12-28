@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.screen.other
 
+import com.rnfverse.rnfmusic.ui.component.PlatformRefreshBox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -103,8 +105,12 @@ import com.rnfverse.domain.utils.connectArtists
 import com.rnfverse.domain.utils.toSongEntity
 import com.rnfverse.domain.utils.toTrack
 import com.rnfverse.rnfmusic.Platform
+import com.rnfverse.rnfmusic.expect.ui.DesktopMiniPlayerClearance
 import com.rnfverse.rnfmusic.expect.ui.PlatformBackHandler
-import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
+import com.rnfverse.rnfmusic.expect.ui.SongRecognitionSheet
+import com.rnfverse.rnfmusic.expect.ui.VerticalScrollBar
+import com.rnfverse.rnfmusic.expect.ui.layerBackdrop
+import com.rnfverse.rnfmusic.expect.ui.rememberBackdrop
 import com.rnfverse.rnfmusic.extension.ultraThinBarStyle
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.AddToPlaylistModalBottomSheet
@@ -119,6 +125,7 @@ import com.rnfverse.rnfmusic.ui.component.EndOfPage
 import com.rnfverse.rnfmusic.ui.component.NowPlayingBottomSheet
 import com.rnfverse.rnfmusic.ui.component.PlaylistFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.ShimmerSearchItem
+import com.rnfverse.rnfmusic.ui.component.RnfMusicChartButton
 import com.rnfverse.rnfmusic.ui.component.SongFullWidthItems
 import com.rnfverse.rnfmusic.ui.component.selection.SelectedSongsBottomSheet
 import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionTopAppBar
@@ -126,6 +133,7 @@ import com.rnfverse.rnfmusic.ui.component.selection.rememberSongSelectionState
 import com.rnfverse.rnfmusic.ui.icon.ArrowBackIosNew
 import com.rnfverse.rnfmusic.ui.icon.ArrowOutward
 import com.rnfverse.rnfmusic.ui.icon.Close
+import com.rnfverse.rnfmusic.ui.icon.GraphicEq
 import com.rnfverse.rnfmusic.ui.icon.History
 import com.rnfverse.rnfmusic.ui.icon.Search
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
@@ -135,6 +143,8 @@ import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PodcastDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.search.SearchDestination
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
+import com.rnfverse.rnfmusic.ui.theme.LocalLiquidGlassEnabled
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.SearchScreenUIState
 import com.rnfverse.rnfmusic.viewModel.SearchType
@@ -150,6 +160,10 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import com.rnfverse.rnfmusic.ui.component.RecentSearchRow
+import com.rnfverse.rnfmusic.viewModel.RecentSearch
+import com.rnfverse.rnfmusic.viewModel.RecentSearchViewModel
+import com.rnfverse.rnfmusic.viewModel.toPlayableTrack
 import org.koin.compose.viewmodel.koinViewModel
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.albums
@@ -161,6 +175,7 @@ import rnfmusic.composeapp.generated.resources.in_search
 import rnfmusic.composeapp.generated.resources.no_results_found
 import rnfmusic.composeapp.generated.resources.playlists
 import rnfmusic.composeapp.generated.resources.podcasts
+import rnfmusic.composeapp.generated.resources.recognize_song
 import rnfmusic.composeapp.generated.resources.retry
 import rnfmusic.composeapp.generated.resources.search_for
 import rnfmusic.composeapp.generated.resources.search_for_songs_artists_albums_playlists_and_more
@@ -180,7 +195,8 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchScreenState by searchViewModel.searchScreenState.collectAsStateWithLifecycle()
     val uiState by searchViewModel.searchScreenUIState.collectAsStateWithLifecycle()
-    val searchHistory by searchViewModel.searchHistory.collectAsStateWithLifecycle()
+    val recentViewModel: RecentSearchViewModel = koinInject()
+    val recentSearches by recentViewModel.items.collectAsStateWithLifecycle()
     val moodAndGenres by searchViewModel.moodAndGenres.collectAsStateWithLifecycle()
     val moodArtwork by searchViewModel.moodArtwork.collectAsStateWithLifecycle()
 
@@ -205,14 +221,10 @@ fun SearchScreen(
     // The bar floats OVER the content (a Box, not a Column) so there is something behind it to
     // blur — same arrangement HomeScreen uses. Each branch owns a scroll state, hoisted here so
     // the bar can tell whether the branch currently on screen is scrolled away from the top.
-    // Two columns only on a phone held upright. Anywhere wider — tablet, landscape, desktop — two
-    // columns stretch each tile to half the window, and since the tile keeps a 2:1 ratio it grows
-    // absurdly tall with it.
-    val screenInfo = getScreenSizeInfo()
-    val isMobilePortrait = getPlatform() == Platform.Android && screenInfo.wDP < screenInfo.hDP
-    val moodGridColumns = if (isMobilePortrait) 2 else 4
-
     val hazeState = rememberHazeState()
+    // The floating chip row refracts the page scrolling under it, so the page is the glass source and
+    // the row its sibling (nesting the row inside the source is the RuntimeShader feedback loop).
+    val chipBackdrop = rememberBackdrop(MaterialTheme.colorScheme.background)
     val suggestionsState = rememberLazyListState()
     val historyState = rememberLazyListState()
     val moodGridState = rememberLazyGridState()
@@ -272,6 +284,15 @@ fun SearchScreen(
     val selectionViewModel: SongSelectionViewModel = koinViewModel()
     var showSelectionSheet by rememberSaveable { mutableStateOf(false) }
     var showSelectionAddToPlaylist by rememberSaveable { mutableStateOf(false) }
+    var showRecognition by rememberSaveable { mutableStateOf(false) }
+    // The sheet asked for by rnfmusic://recognize (the Quick Settings tile), opened once and cleared.
+    val songRecognitionRequest by sharedViewModel.songRecognitionRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(songRecognitionRequest) {
+        if (songRecognitionRequest) {
+            showRecognition = true
+            sharedViewModel.requestSongRecognition(false)
+        }
+    }
     val currentVideoId by searchViewModel.nowPlayingVideoId.collectAsStateWithLifecycle()
     val chipRowState = rememberScrollState()
     val pullToRefreshState = rememberPullToRefreshState()
@@ -279,6 +300,35 @@ fun SearchScreen(
     val onMoreClick: (SongEntity) -> Unit = { song ->
         sheetSong = song
         showBottomSheet = true
+    }
+
+    // A remembered search entry: songs and videos play, the rest open their page.
+    val openRecent: (RecentSearch) -> Unit = { recent ->
+        recentViewModel.touch(recent)
+        focusManager.clearFocus()
+        when (recent.kind) {
+            RecentSearch.SONG, RecentSearch.VIDEO -> {
+                val firstTrack = recent.toPlayableTrack()
+                searchViewModel.setQueueData(
+                    QueueData.Data(
+                        listTracks = arrayListOf(firstTrack),
+                        firstPlayedTrack = firstTrack,
+                        playlistId = "RDAMVM${recent.id}",
+                        playlistName = recent.title,
+                        playlistType = PlaylistType.RADIO,
+                        continuation = null,
+                    ),
+                )
+                searchViewModel.loadMediaItem(
+                    firstTrack,
+                    if (recent.kind == RecentSearch.VIDEO) Config.VIDEO_CLICK else Config.SONG_CLICK,
+                )
+            }
+            RecentSearch.ARTIST -> navController.navigate(ArtistDestination(recent.id))
+            RecentSearch.ALBUM -> navController.navigate(AlbumDestination(recent.id))
+            RecentSearch.PODCAST -> navController.navigate(PodcastDestination(recent.id))
+            else -> navController.navigate(PlaylistDestination(recent.id))
+        }
     }
 
     LaunchedEffect(searchText) {
@@ -380,6 +430,26 @@ fun SearchScreen(
             song = sheetSong,
         )
     }
+    if (showRecognition) {
+        SongRecognitionSheet(
+            onFind = { query ->
+                searchText = query
+                focusManager.clearFocus()
+                isSearchSubmitted = true
+                when (searchScreenState.searchType) {
+                    SearchType.ALL -> searchViewModel.searchAll(query)
+                    SearchType.SONGS -> searchViewModel.searchSongs(query)
+                    SearchType.VIDEOS -> searchViewModel.searchVideos(query)
+                    SearchType.ALBUMS -> searchViewModel.searchAlbums(query)
+                    SearchType.ARTISTS -> searchViewModel.searchArtists(query)
+                    SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(query)
+                    SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(query)
+                    SearchType.PODCASTS -> searchViewModel.searchPodcast(query)
+                }
+            },
+            onDismiss = { showRecognition = false },
+        )
+    }
 
     Box(
         modifier =
@@ -391,7 +461,7 @@ fun SearchScreen(
         // equal to the bar's measured height to keep its first item clear of it.
         Crossfade(
             targetState = searchUIType,
-            modifier = Modifier.fillMaxSize().hazeSource(hazeState),
+            modifier = Modifier.fillMaxSize().then(if (LocalLiquidGlassEnabled.current) Modifier.layerBackdrop(chipBackdrop) else Modifier).hazeSource(hazeState),
         ) {
             when (it) {
                 SearchUIType.SEARCH_SUGGESTIONS -> {
@@ -400,49 +470,6 @@ fun SearchScreen(
                         state = suggestionsState,
                         contentPadding = PaddingValues(top = searchBarHeight, bottom = 10.dp),
                     ) {
-                        items(searchScreenState.suggestYTItems) { item ->
-                            SuggestItemRow(
-                                searchResult = item,
-                                onItemClick = { item ->
-                                    when (item) {
-                                        is SongsResult, is VideosResult -> {
-                                            val firstTrack: Track = (item as? SongsResult)?.toTrack() ?: (item as VideosResult).toTrack()
-                                            searchViewModel.setQueueData(
-                                                QueueData.Data(
-                                                    listTracks = arrayListOf(firstTrack),
-                                                    firstPlayedTrack = firstTrack,
-                                                    playlistId = "RDAMVM${firstTrack.videoId}",
-                                                    playlistName = "\"${searchText}\" ${getStringBlocking(Res.string.in_search)}",
-                                                    playlistType = PlaylistType.RADIO,
-                                                    continuation = null,
-                                                ),
-                                            )
-                                            searchViewModel.loadMediaItem(firstTrack, type = Config.SONG_CLICK)
-                                        }
-
-                                        is ArtistsResult -> {
-                                            navController.navigate(
-                                                ArtistDestination(item.browseId),
-                                            )
-                                        }
-
-                                        is AlbumsResult -> {
-                                            navController.navigate(
-                                                AlbumDestination(item.browseId),
-                                            )
-                                        }
-
-                                        is PlaylistsResult -> {
-                                            navController.navigate(
-                                                PlaylistDestination(
-                                                    item.browseId,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                },
-                            )
-                        }
                         items(searchScreenState.suggestQueries) { suggestion ->
                             Row(
                                 modifier =
@@ -455,7 +482,6 @@ fun SearchScreen(
                                                 searchText = suggestion
                                                 focusManager.clearFocus()
                                                 isSearchSubmitted = true
-                                                searchViewModel.insertSearchHistory(suggestion)
                                                 when (searchScreenState.searchType) {
                                                     SearchType.ALL -> searchViewModel.searchAll(suggestion)
                                                     SearchType.SONGS -> searchViewModel.searchSongs(suggestion)
@@ -490,12 +516,64 @@ fun SearchScreen(
                                 }
                             }
                         }
+                        items(searchScreenState.suggestYTItems) { item ->
+                            SuggestItemRow(
+                                searchResult = item,
+                                onItemClick = { item ->
+                                    when (item) {
+                                        is SongsResult, is VideosResult -> {
+                                            recentViewModel.record(item)
+                                            focusManager.clearFocus()
+                                            val firstTrack: Track = (item as? SongsResult)?.toTrack() ?: (item as VideosResult).toTrack()
+                                            searchViewModel.setQueueData(
+                                                QueueData.Data(
+                                                    listTracks = arrayListOf(firstTrack),
+                                                    firstPlayedTrack = firstTrack,
+                                                    playlistId = "RDAMVM${firstTrack.videoId}",
+                                                    playlistName = "\"${searchText}\" ${getStringBlocking(Res.string.in_search)}",
+                                                    playlistType = PlaylistType.RADIO,
+                                                    continuation = null,
+                                                ),
+                                            )
+                                            searchViewModel.loadMediaItem(firstTrack, type = Config.SONG_CLICK)
+                                        }
+
+                                        is ArtistsResult -> {
+                                            recentViewModel.record(item)
+                                            navController.navigate(
+                                                ArtistDestination(item.browseId),
+                                            )
+                                        }
+
+                                        is AlbumsResult -> {
+                                            recentViewModel.record(item)
+                                            navController.navigate(
+                                                AlbumDestination(item.browseId),
+                                            )
+                                        }
+
+                                        is PlaylistsResult -> {
+                                            recentViewModel.record(item)
+                                            navController.navigate(
+                                                PlaylistDestination(
+                                                    item.browseId,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
                         item {
                             EndOfPage(
                                 withoutCredit = true,
                             )
                         }
                     }
+                    VerticalScrollBar(
+                        scrollState = suggestionsState,
+                        modifier = Modifier.padding(top = searchBarHeight, bottom = DesktopMiniPlayerClearance),
+                    )
                 }
 
                 SearchUIType.SEARCH_HISTORY -> {
@@ -512,7 +590,7 @@ fun SearchScreen(
                         ) {
                             stickyHeader {
                                 Crossfade(
-                                    targetState = searchHistory.isNotEmpty(),
+                                    targetState = recentSearches.isNotEmpty(),
                                 ) {
                                     if (it) {
                                         Row(
@@ -522,7 +600,10 @@ fun SearchScreen(
                                                     .background(MaterialTheme.colorScheme.background),
                                         ) {
                                             TextButton(
-                                                onClick = { searchViewModel.deleteSearchHistory() },
+                                                onClick = {
+                                                    searchViewModel.deleteSearchHistory()
+                                                    recentViewModel.clear()
+                                                },
                                             ) {
                                                 Text(
                                                     text = stringResource(Res.string.clear_search_history),
@@ -533,53 +614,18 @@ fun SearchScreen(
                                     }
                                 }
                             }
-                            items(searchHistory) { historyItem ->
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                searchText = historyItem
-                                                focusManager.clearFocus()
-                                                isSearchSubmitted = true
-                                                searchViewModel.insertSearchHistory(historyItem)
-                                                when (searchScreenState.searchType) {
-                                                    SearchType.ALL -> searchViewModel.searchAll(historyItem)
-                                                    SearchType.SONGS -> searchViewModel.searchSongs(historyItem)
-                                                    SearchType.VIDEOS -> searchViewModel.searchVideos(historyItem)
-                                                    SearchType.ALBUMS -> searchViewModel.searchAlbums(historyItem)
-                                                    SearchType.ARTISTS -> searchViewModel.searchArtists(historyItem)
-                                                    SearchType.PLAYLISTS -> searchViewModel.searchPlaylists(historyItem)
-                                                    SearchType.FEATURED_PLAYLISTS -> searchViewModel.searchFeaturedPlaylist(historyItem)
-                                                    SearchType.PODCASTS -> searchViewModel.searchPodcast(historyItem)
-                                                }
-                                            }.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = SimpIcons.History,
-                                        contentDescription = "Search history",
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                    Spacer(modifier = Modifier.padding(horizontal = 12.dp))
-                                    Text(
-                                        text = historyItem,
-                                        style = typo().bodyMedium,
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    IconButton(
-                                        onClick = {
-                                            searchText = historyItem
-                                            focusRequester.requestFocus()
+                            items(recentSearches, key = { it.key }) { recent ->
+                                RecentSearchRow(
+                                    item = recent,
+                                    onClick = { openRecent(recent) },
+                                    onAddToQueue =
+                                        if (recent.isPlayable) {
+                                            { sharedViewModel.addListToQueue(arrayListOf(recent.toPlayableTrack())) }
+                                        } else {
+                                            null
                                         },
-                                    ) {
-                                        Icon(
-                                            imageVector = SimpIcons.ArrowOutward,
-                                            contentDescription = "Search suggestion",
-                                            modifier = Modifier.size(24.dp),
-                                        )
-                                    }
-                                }
+                                    onRemove = { recentViewModel.remove(recent.key) },
+                                )
                             }
                             item {
                                 EndOfPage(
@@ -588,6 +634,10 @@ fun SearchScreen(
                             }
                         }
                     }
+                    VerticalScrollBar(
+                        scrollState = historyState,
+                        modifier = Modifier.padding(top = searchBarHeight, bottom = DesktopMiniPlayerClearance),
+                    )
                 }
 
                 SearchUIType.EMPTY -> {
@@ -600,10 +650,15 @@ fun SearchScreen(
                         // Capped and centred: on a wide desktop window the grid would otherwise
                         // span the whole width, stretching four tiles into long bars. 1100.dp
                         // keeps a tile near 250.dp, which is its natural size.
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.TopCenter,
                         ) {
+                        // As many tiles as fit at 160dp or wider, from two to four, counted on the page's
+                        // own width: two on a phone held upright or in a narrow Desktop panel, four once
+                        // there is room. More than four stretches nothing but adds columns of bars.
+                        val moodGridColumns =
+                            ((minOf(maxWidth, 1100.dp) - 32.dp + 12.dp) / (160.dp + 12.dp)).toInt().coerceIn(2, 4)
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(moodGridColumns),
                             modifier =
@@ -680,6 +735,10 @@ fun SearchScreen(
                                 EndOfPage()
                             }
                         }
+                        VerticalScrollBar(
+                            scrollState = moodGridState,
+                            modifier = Modifier.padding(top = searchBarHeight, bottom = DesktopMiniPlayerClearance),
+                        )
                         }
                     }
                 }
@@ -687,14 +746,13 @@ fun SearchScreen(
                 SearchUIType.SEARCH_RESULTS -> {
                     // Content area — chips now live in the blurred bar block above.
                     Column(modifier = Modifier.fillMaxSize()) {
-                        PullToRefreshBox(
+                        PlatformRefreshBox(
                             modifier = Modifier.fillMaxSize(),
                             state = pullToRefreshState,
                             onRefresh = {
                                 val query = searchText.trim()
                                 if (query.isNotEmpty()) {
                                     isSearchSubmitted = true
-                                    searchViewModel.insertSearchHistory(query)
                                     when (searchScreenState.searchType) {
                                         SearchType.ALL -> searchViewModel.searchAll(query)
                                         SearchType.SONGS -> searchViewModel.searchSongs(query)
@@ -782,6 +840,7 @@ fun SearchScreen(
                                                                             onMoreClick(result.toTrack().toSongEntity())
                                                                         },
                                                                         onClickListener = {
+                                                                            recentViewModel.record(result)
                                                                             val firstTrack = result.toTrack()
                                                                             searchViewModel.setQueueData(
                                                                                 QueueData.Data(
@@ -821,6 +880,7 @@ fun SearchScreen(
                                                                             onMoreClick(result.toTrack().toSongEntity())
                                                                         },
                                                                         onClickListener = {
+                                                                            recentViewModel.record(result)
                                                                             val firstTrack = result.toTrack()
                                                                             searchViewModel.setQueueData(
                                                                                 QueueData.Data(
@@ -855,6 +915,7 @@ fun SearchScreen(
                                                                     PlaylistFullWidthItems(
                                                                         data = result,
                                                                         onClickListener = {
+                                                                            recentViewModel.record(result)
                                                                             navController.navigate(
                                                                                 AlbumDestination(
                                                                                     result.browseId,
@@ -868,6 +929,7 @@ fun SearchScreen(
                                                                     ArtistFullWidthItems(
                                                                         data = result,
                                                                         onClickListener = {
+                                                                            recentViewModel.record(result)
                                                                             navController.navigate(
                                                                                 ArtistDestination(
                                                                                     result.browseId,
@@ -881,6 +943,7 @@ fun SearchScreen(
                                                                     PlaylistFullWidthItems(
                                                                         data = result,
                                                                         onClickListener = {
+                                                                            recentViewModel.record(result)
                                                                             if (result.resultType == "Podcast") {
                                                                                 navController.navigate(
                                                                                     PodcastDestination(
@@ -902,6 +965,10 @@ fun SearchScreen(
                                                         // Space at bottom to account for bottom navigation and mini player
                                                         item { Spacer(modifier = Modifier.height(150.dp)) }
                                                     }
+                                                    VerticalScrollBar(
+                                                        scrollState = resultsState,
+                                                        modifier = Modifier.padding(top = searchBarHeight, bottom = DesktopMiniPlayerClearance),
+                                                    )
                                                 } else {
                                                     Box(
                                                         modifier = Modifier.fillMaxSize(),
@@ -1038,7 +1105,6 @@ fun SearchScreen(
                         } else if (query.isNotEmpty()) {
                             isSearchSubmitted = true
                             focusManager.clearFocus()
-                            searchViewModel.insertSearchHistory(query)
                             when (searchScreenState.searchType) {
                                 SearchType.ALL -> searchViewModel.searchAll(query)
                                 SearchType.SONGS -> searchViewModel.searchSongs(query)
@@ -1120,6 +1186,17 @@ fun SearchScreen(
                                     contentDescription = "Clear search",
                                 )
                             }
+                        } else if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
+                            // An empty field offers song recognition instead (Android and iOS).
+                            IconButton(
+                                modifier = Modifier.clip(CircleShape),
+                                onClick = { showRecognition = true },
+                            ) {
+                                Icon(
+                                    imageVector = SimpIcons.GraphicEq,
+                                    contentDescription = stringResource(Res.string.recognize_song),
+                                )
+                            }
                         }
                     },
                 )
@@ -1156,6 +1233,7 @@ fun SearchScreen(
                                 isAnimated = uiState is SearchScreenUIState.Loading,
                                 isSelected = isSelected,
                                 text = stringResource(id.toStringRes()),
+                                backdrop = chipBackdrop,
                             ) {
                                 searchViewModel.setSearchType(id)
                             }
@@ -1234,7 +1312,7 @@ fun SuggestItemRow(
                             if (searchResult is ArtistsResult) {
                                 CircleShape
                             } else {
-                                RoundedCornerShape(4.dp)
+                                ArtworkShape
                             },
                         ),
             )

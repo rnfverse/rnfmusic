@@ -6,11 +6,6 @@ import androidx.compose.animation.Animatable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,7 +16,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
@@ -48,6 +43,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,7 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +86,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -113,14 +107,17 @@ import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.ui.MediaPlayerView
 import com.rnfverse.rnfmusic.expect.ui.MediaPlayerViewWithSubtitle
 import com.rnfverse.rnfmusic.expect.ui.toImageBitmap
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.extension.elapsedLabel
 import com.rnfverse.rnfmusic.extension.formatDuration
 import com.rnfverse.rnfmusic.extension.lengthLabel
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
 import com.rnfverse.rnfmusic.extension.getColorFromPalette
 import com.rnfverse.rnfmusic.extension.getScreenSizeInfo
 import com.rnfverse.rnfmusic.extension.isElementVisible
 import com.rnfverse.rnfmusic.extension.parseTimestampToMilliseconds
 import com.rnfverse.rnfmusic.extension.smoothScrimBrush
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.LyricText
 import com.rnfverse.rnfmusic.ui.component.AIBadge
@@ -131,13 +128,13 @@ import com.rnfverse.rnfmusic.ui.component.LyricsOffsetBar
 import com.rnfverse.rnfmusic.ui.component.LyricsView
 import com.rnfverse.rnfmusic.ui.component.PlayPauseButton
 import com.rnfverse.rnfmusic.ui.component.PlayerControlLayout
+import com.rnfverse.rnfmusic.ui.component.ValueSlider
 import com.rnfverse.rnfmusic.ui.component.hasTiming
 import com.rnfverse.rnfmusic.ui.component.lyrics.ShareLyricsSheet
 import com.rnfverse.rnfmusic.ui.component.lyrics.toShareLyricsLines
 import com.rnfverse.rnfmusic.ui.component.rememberHolderPainter
-import com.rnfverse.rnfmusic.ui.icon.AddCircleOutline
 import com.rnfverse.rnfmusic.ui.icon.AvTimer
-import com.rnfverse.rnfmusic.ui.icon.CheckCircle
+import com.rnfverse.rnfmusic.ui.icon.CommentOutline
 import com.rnfverse.rnfmusic.ui.icon.Forward5
 import com.rnfverse.rnfmusic.ui.icon.Fullscreen
 import com.rnfverse.rnfmusic.ui.icon.Headphones
@@ -152,6 +149,7 @@ import com.rnfverse.rnfmusic.ui.icon.Subtitles
 import com.rnfverse.rnfmusic.ui.icon.SubtitlesOff
 import com.rnfverse.rnfmusic.ui.icon.ThumbsUpDown
 import com.rnfverse.rnfmusic.ui.screen.player.content.applemusic.AudioOutputSheetHost
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.blackMoreOverlay
 import com.rnfverse.rnfmusic.ui.theme.overlay
 import com.rnfverse.rnfmusic.ui.theme.typo
@@ -165,20 +163,25 @@ import org.jetbrains.compose.resources.stringResource
 import rnfmusic.composeapp.generated.resources.Res
 import rnfmusic.composeapp.generated.resources.artists
 import rnfmusic.composeapp.generated.resources.audio_output
-import rnfmusic.composeapp.generated.resources.crossfading
+import rnfmusic.composeapp.generated.resources.comments
 import rnfmusic.composeapp.generated.resources.description
+import rnfmusic.composeapp.generated.resources.kugou
 import rnfmusic.composeapp.generated.resources.like_and_dislike
 import rnfmusic.composeapp.generated.resources.line_synced
+import rnfmusic.composeapp.generated.resources.lrc_red
 import rnfmusic.composeapp.generated.resources.lyrics
 import rnfmusic.composeapp.generated.resources.lyrics_offset
+import rnfmusic.composeapp.generated.resources.lyrics_provided_by
 import rnfmusic.composeapp.generated.resources.lyrics_provider_betterlyrics
 import rnfmusic.composeapp.generated.resources.lyrics_provider_lrc
 import rnfmusic.composeapp.generated.resources.lyrics_provider_rnfmusic
 import rnfmusic.composeapp.generated.resources.lyrics_provider_youtube
+import rnfmusic.composeapp.generated.resources.netease
 import rnfmusic.composeapp.generated.resources.now_playing_upper
 import rnfmusic.composeapp.generated.resources.offline_mode
 import rnfmusic.composeapp.generated.resources.playing_on_device
 import rnfmusic.composeapp.generated.resources.published_at
+import rnfmusic.composeapp.generated.resources.radio_mix_upper
 import rnfmusic.composeapp.generated.resources.rate_lyrics
 import rnfmusic.composeapp.generated.resources.rich_synced
 import rnfmusic.composeapp.generated.resources.share_lyrics
@@ -323,433 +326,435 @@ fun NowPlayingContentSpotify(
                 // centered square thumbnail. Both layers slide together as a single page
                 // so when the user swipes during canvas mode, they see the next track's
                 // thumbnail enter and the canvas exit in lockstep.
-                HorizontalPager(
-                    state = state.artworkPagerState,
-                    modifier =
-                        Modifier
-                            .height(screenInfo.hDP.dp)
-                            .fillMaxWidth(),
-                    beyondViewportPageCount = 1,
-                    userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty(),
-                    key = { idx ->
-                        val vid = state.artworkQueue.getOrNull(idx)?.videoId.orEmpty()
-                        "artwork_${vid}_$idx"
-                    },
-                ) { page ->
-                    val pageTrack = state.artworkQueue.getOrNull(page)
-                    val isCurrentArtworkPage = page == state.currentOrderIndex
-                    // A canvas that fills the page; Apple Music's animated artwork is drawn separately (Layer 3).
-                    val pageHasCanvas = isCurrentArtworkPage && state.screenData.fullscreenCanvas() != null
-                    val pageAnimatedArtwork = state.screenData.canvasData?.takeIf { isCurrentArtworkPage && it.isAnimatedArtwork() }
-
-                    // Per-page palette state for the gradient backdrop.
-                    // The bitmap is fed in by Layer 2's adjacent-thumbnail AsyncImage
-                    // (onSuccess), so we use the SAME bitmap that's painted on screen —
-                    // matches the outer Column's palette extraction characteristics.
-                    val pagePaletteState = rememberPaletteState()
-                    val pageStartColor =
-                        remember(pageTrack?.videoId) {
-                            Animatable(Color.Black)
-                        }
-                    LaunchedEffect(pagePaletteState, pageTrack?.videoId) {
-                        snapshotFlow { pagePaletteState.palette }
-                            .distinctUntilChanged()
-                            .collectLatest { palette ->
-                                pageStartColor.animateTo(
-                                    palette.getColorFromPalette(),
-                                )
-                            }
-                    }
-
-                    Box(
-                        contentAlignment = Alignment.Center,
+                LeftToRight {
+                    HorizontalPager(
+                        state = state.artworkPagerState,
                         modifier =
                             Modifier
-                                .fillMaxSize()
-                                // Prevent the canvas video (9:16 aspect, can be wider than the
-                                // page) and any other content from bleeding into adjacent pages.
-                                .clipToBounds()
-                                // Tap toggles controls only when the canvas is covering this page;
-                                // otherwise no-op (matches the legacy behaviour where the touch
-                                // overlay only appeared in canvas mode).
-                                .clickable(
-                                    enabled = pageHasCanvas,
-                                    onClick = {
-                                        if (state.mainScrollState.value == 0) {
-                                            actions.onToggleControls()
-                                        }
-                                    },
-                                    indication = null,
-                                    interactionSource =
-                                        remember {
-                                            MutableInteractionSource()
+                                .height(screenInfo.hDP.dp)
+                                .fillMaxWidth(),
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = !isRepeatOne && state.artworkQueue.isNotEmpty(),
+                        key = { idx ->
+                            val vid = state.artworkQueue.getOrNull(idx)?.videoId.orEmpty()
+                            "artwork_${vid}_$idx"
+                        },
+                    ) { page ->
+                        val pageTrack = state.artworkQueue.getOrNull(page)
+                        val isCurrentArtworkPage = page == state.currentOrderIndex
+                        // A canvas that fills the page; Apple Music's animated artwork is drawn separately (Layer 3).
+                        val pageHasCanvas = isCurrentArtworkPage && state.screenData.fullscreenCanvas() != null
+                        val pageAnimatedArtwork = state.screenData.canvasData?.takeIf { isCurrentArtworkPage && it.isAnimatedArtwork() }
+
+                        // Per-page palette state for the gradient backdrop.
+                        // The bitmap is fed in by Layer 2's adjacent-thumbnail AsyncImage
+                        // (onSuccess), so we use the SAME bitmap that's painted on screen —
+                        // matches the outer Column's palette extraction characteristics.
+                        val pagePaletteState = rememberPaletteState()
+                        val pageStartColor =
+                            remember(pageTrack?.videoId) {
+                                Animatable(Color.Black)
+                            }
+                        LaunchedEffect(pagePaletteState, pageTrack?.videoId) {
+                            snapshotFlow { pagePaletteState.palette }
+                                .distinctUntilChanged()
+                                .collectLatest { palette ->
+                                    pageStartColor.animateTo(
+                                        palette.getColorFromPalette(),
+                                    )
+                                }
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    // Prevent the canvas video (9:16 aspect, can be wider than the
+                                    // page) and any other content from bleeding into adjacent pages.
+                                    .clipToBounds()
+                                    // Tap toggles controls only when the canvas is covering this page;
+                                    // otherwise no-op (matches the legacy behaviour where the touch
+                                    // overlay only appeared in canvas mode).
+                                    .clickable(
+                                        enabled = pageHasCanvas,
+                                        onClick = {
+                                            if (state.mainScrollState.value == 0) {
+                                                actions.onToggleControls()
+                                            }
                                         },
-                                ),
-                    ) {
-                        // ── Layer 0: per-page backdrop (adjacent pages only) ──
-                        // Palette gradient (startColor → endColor) so the adjacent page never
-                        // falls back to a flat dark void during a swipe.
-                        // The CURRENT page deliberately skips this layer so the existing
-                        // gradient / canvas on the Column stays visible.
-                        if (!isCurrentArtworkPage && pageTrack != null) {
-                            // Palette is fed by Layer 2's adjacent-thumbnail AsyncImage
-                            // (see below) so the gradient color stays consistent with
-                            // the bitmap actually painted for that page.
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors =
-                                                    listOf(
-                                                        pageStartColor.value,
-                                                        Color.Black,
-                                                    ),
-                                                start = state.gradientOffset.start,
-                                                end = state.gradientOffset.end,
-                                            ),
-                                        ),
-                            )
-                        }
-
-                        // ── Layer 1: fullscreen canvas backdrop (current track + canvas data) ──
-                        if (pageHasCanvas) {
-                            Crossfade(targetState = state.screenData.canvasData?.isVideo) { isVideo ->
-                                if (isVideo == true) {
-                                    state.screenData.canvasData?.url?.let { url ->
-                                        MediaPlayerView(
-                                            url = url,
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxHeight()
-                                                    .then(
-                                                        if (getPlatform() == Platform.Desktop) {
-                                                            Modifier
-                                                        } else {
-                                                            Modifier
-                                                                .wrapContentWidth(unbounded = true, align = Alignment.CenterHorizontally)
-                                                                .align(Alignment.Center)
-                                                        },
-                                                    ),
-                                        )
-                                    }
-                                } else if (isVideo == false) {
-                                    AsyncImage(
-                                        model =
-                                            ImageRequest
-                                                .Builder(LocalPlatformContext.current)
-                                                .data(state.screenData.canvasData?.url)
-                                                .diskCachePolicy(CachePolicy.ENABLED)
-                                                .diskCacheKey(state.screenData.canvasData?.url)
-                                                .crossfade(550)
-                                                .build(),
-                                        contentDescription = null,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                            // Bottom gradient overlay — different intensity per state:
-                            // - Focus: original full-height heavy gradient (controls readability)
-                            // - Unfocus: 50% height + 50% lighter colors (just enough for metadata,
-                            //   lets more canvas show through)
-                            Crossfade(
-                                targetState = state.showControlLayout,
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .align(Alignment.BottomCenter),
-                            ) { focused ->
-                                if (focused) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    smoothScrimBrush(
-                                                        from = overlay,
-                                                        to = Color.Black,
-                                                        startFraction = 0.2f,
-                                                    ),
-                                                ),
-                                    )
-                                } else {
-                                    // Box fullscreen — gradient stops control where darkening starts.
-                                    // Note: pager content can extend past visible viewport bottom due
-                                    // to parent offsets. We span the FULL pager height (instead of a
-                                    // fixed 120.dp BottomCenter Box) so the colorStops are anchored
-                                    // to pager height — guaranteeing the visible viewport bottom
-                                    // always falls inside the held-Black region (>=0.85f).
-                                    // Unfocused gradient — compact dark coverage at the very bottom only:
-                                    //   - 0%-92%: fully Transparent (canvas clear)
-                                    //   - 92%-97%: quick fade to Black
-                                    //   - 97%-100%: held solid Black (avoids canvas bleed-through
-                                    //     at visible viewport bottom — alpha must reach 0xFF before
-                                    //     the visible bottom, which sits at ~94-95% of pager).
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxSize()
-                                                .background(
-                                                    smoothScrimBrush(
-                                                        from = Color.Black.copy(alpha = 0f),
-                                                        to = Color.Black,
-                                                        startFraction = 0.92f,
-                                                        endFraction = 0.97f,
-                                                    ),
-                                                ),
-                                    )
-                                }
-                            }
-                        }
-
-                        // ── Layer 2: centered square thumbnail ──
-                        // Positioned at the same Y as the original middle layout
-                        // (TopAppBar height + middleLayoutPaddingDp from the top of the page).
-                        // alpha=0 when the canvas is covering this page; otherwise visible so
-                        // adjacent pages always show the upcoming/previous track artwork.
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Spacer(modifier = Modifier.height(topAppBarHeightDp.dp))
-                            Spacer(
-                                modifier =
-                                    Modifier
-                                        .animateContentSize()
-                                        .height(middleLayoutPaddingDp.dp)
-                                        .fillMaxWidth(),
-                            )
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .alpha(if (pageHasCanvas) 0f else 1f)
-                                        .aspectRatio(1f),
-                            ) {
-                                if (isCurrentArtworkPage) {
-                                    // Live artwork (drives palette extraction via setBitmap).
-                                    // The artwork URL that is actually loading. `maxresdefault.jpg` —
-                                    // the fallback artworkUri many video tracks carry — only EXISTS
-                                    // for videos with an HD thumbnail; everything else 404s,
-                                    // onSuccess never fires, the palette never generates, and the
-                                    // gradient sits on its fallback for a grey song. On error we
-                                    // retry once with `hqdefault.jpg`, which YouTube guarantees for
-                                    // every video. Song artwork (googleusercontent) never matches
-                                    // the replace, so this is a no-op for it.
-                                    var artworkUrl by remember(state.screenData.thumbnailURL) {
-                                        mutableStateOf(state.screenData.thumbnailURL)
-                                    }
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.Center)
-                                                .background(Color.Transparent)
-                                                .shadow(
-                                                    elevation = 3.dp,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    spotColor =
-                                                        state.spotShadowColor.copy(
-                                                            alpha = 0.6f,
+                                        indication = null,
+                                        interactionSource =
+                                            remember {
+                                                MutableInteractionSource()
+                                            },
+                                    ),
+                        ) {
+                            // ── Layer 0: per-page backdrop (adjacent pages only) ──
+                            // Palette gradient (startColor → endColor) so the adjacent page never
+                            // falls back to a flat dark void during a swipe.
+                            // The CURRENT page deliberately skips this layer so the existing
+                            // gradient / canvas on the Column stays visible.
+                            if (!isCurrentArtworkPage && pageTrack != null) {
+                                // Palette is fed by Layer 2's adjacent-thumbnail AsyncImage
+                                // (see below) so the gradient color stays consistent with
+                                // the bitmap actually painted for that page.
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.linearGradient(
+                                                    colors =
+                                                        listOf(
+                                                            pageStartColor.value,
+                                                            Color.Black,
                                                         ),
-                                                    ambientColor = Color.Transparent,
+                                                    start = state.gradientOffset.start,
+                                                    end = state.gradientOffset.end,
                                                 ),
-                                    ) {
+                                            ),
+                                )
+                            }
+
+                            // ── Layer 1: fullscreen canvas backdrop (current track + canvas data) ──
+                            if (pageHasCanvas) {
+                                Crossfade(targetState = state.screenData.canvasData?.isVideo) { isVideo ->
+                                    if (isVideo == true) {
+                                        state.screenData.canvasData?.url?.let { url ->
+                                            MediaPlayerView(
+                                                url = url,
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxHeight()
+                                                        .then(
+                                                            if (getPlatform() == Platform.Desktop) {
+                                                                Modifier
+                                                            } else {
+                                                                Modifier
+                                                                    .wrapContentWidth(unbounded = true, align = Alignment.CenterHorizontally)
+                                                                    .align(Alignment.Center)
+                                                            },
+                                                        ),
+                                            )
+                                        }
+                                    } else if (isVideo == false) {
                                         AsyncImage(
                                             model =
                                                 ImageRequest
                                                     .Builder(LocalPlatformContext.current)
-                                                    .data(artworkUrl)
+                                                    .data(state.screenData.canvasData?.url)
                                                     .diskCachePolicy(CachePolicy.ENABLED)
-                                                    .diskCacheKey(artworkUrl + "BIGGER")
+                                                    .diskCacheKey(state.screenData.canvasData?.url)
                                                     .crossfade(550)
                                                     .build(),
-                                            contentDescription = "",
-                                            onSuccess = {
-                                                actions.onArtworkBitmap(
-                                                    it.result.image.toImageBitmap(),
-                                                )
-                                            },
-                                            onError = {
-                                                val fallback = artworkUrl?.replace("maxresdefault", "hqdefault")
-                                                if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
-                                            },
-                                            contentScale = ContentScale.Crop,
-                                            placeholder = rememberHolderPainter(),
-                                            error = rememberHolderPainter(),
-                                            modifier =
-                                                Modifier
-                                                    .align(Alignment.Center)
-                                                    .padding(3.dp)
-                                                    .then(
-                                                        // Hidden while the video plays, but its box is what
-                                                        // the shadow above is cast from — so it takes the
-                                                        // video frame's shape, or a 16:9 shadow rings a
-                                                        // tall video.
-                                                        if (state.screenData.isVideo && state.shouldShowVideo) {
-                                                            Modifier.aspectRatio(state.videoAspectRatio)
-                                                        } else {
-                                                            Modifier
-                                                                .fillMaxWidth()
-                                                                .aspectRatio(if (!state.screenData.isVideo) 1f else 16f / 9)
-                                                        },
-                                                    ).background(Color.Transparent)
-                                                    .clip(
-                                                        RoundedCornerShape(8.dp),
-                                                    ).alpha(
-                                                        if (!state.screenData.isVideo || !state.shouldShowVideo) 1f else 0f,
-                                                    ),
+                                            contentDescription = null,
+                                            modifier = Modifier.fillMaxSize(),
                                         )
                                     }
-
-                                    // Inline video player (current page + isVideo + shouldShowVideo).
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = state.screenData.isVideo && state.shouldShowVideo,
-                                        modifier = Modifier.align(Alignment.Center),
-                                    ) {
-                                        var internalShowSubtitle by rememberSaveable {
-                                            mutableStateOf(true)
-                                        }
-                                        // The frame takes the video's own shape, fitted into the
-                                        // square slot: a wide video spans its width, a tall one
-                                        // its height. The slot itself never changes, so nothing
-                                        // below the artwork moves.
+                                }
+                                // Bottom gradient overlay — different intensity per state:
+                                // - Focus: original full-height heavy gradient (controls readability)
+                                // - Unfocus: 50% height + 50% lighter colors (just enough for metadata,
+                                //   lets more canvas show through)
+                                Crossfade(
+                                    targetState = state.showControlLayout,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .align(Alignment.BottomCenter),
+                                ) { focused ->
+                                    if (focused) {
                                         Box(
                                             modifier =
                                                 Modifier
-                                                    .aspectRatio(state.videoAspectRatio)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(Color.Black),
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        smoothScrimBrush(
+                                                            from = overlay,
+                                                            to = Color.Black,
+                                                            startFraction = 0.2f,
+                                                        ),
+                                                    ),
+                                        )
+                                    } else {
+                                        // Box fullscreen — gradient stops control where darkening starts.
+                                        // Note: pager content can extend past visible viewport bottom due
+                                        // to parent offsets. We span the FULL pager height (instead of a
+                                        // fixed 120.dp BottomCenter Box) so the colorStops are anchored
+                                        // to pager height — guaranteeing the visible viewport bottom
+                                        // always falls inside the held-Black region (>=0.85f).
+                                        // Unfocused gradient — compact dark coverage at the very bottom only:
+                                        //   - 0%-92%: fully Transparent (canvas clear)
+                                        //   - 92%-97%: quick fade to Black
+                                        //   - 97%-100%: held solid Black (avoids canvas bleed-through
+                                        //     at visible viewport bottom — alpha must reach 0xFF before
+                                        //     the visible bottom, which sits at ~94-95% of pager).
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        smoothScrimBrush(
+                                                            from = Color.Black.copy(alpha = 0f),
+                                                            to = Color.Black,
+                                                            startFraction = 0.92f,
+                                                            endFraction = 0.97f,
+                                                        ),
+                                                    ),
+                                        )
+                                    }
+                                }
+                            }
+
+                            // ── Layer 2: centered square thumbnail ──
+                            // Positioned at the same Y as the original middle layout
+                            // (TopAppBar height + middleLayoutPaddingDp from the top of the page).
+                            // alpha=0 when the canvas is covering this page; otherwise visible so
+                            // adjacent pages always show the upcoming/previous track artwork.
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Spacer(modifier = Modifier.height(topAppBarHeightDp.dp))
+                                Spacer(
+                                    modifier =
+                                        Modifier
+                                            .animateContentSize()
+                                            .height(middleLayoutPaddingDp.dp)
+                                            .fillMaxWidth(),
+                                )
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp)
+                                            .alpha(if (pageHasCanvas) 0f else 1f)
+                                            .aspectRatio(1f),
+                                ) {
+                                    if (isCurrentArtworkPage) {
+                                        // Live artwork (drives palette extraction via setBitmap).
+                                        // The artwork URL that is actually loading. `maxresdefault.jpg` —
+                                        // the fallback artworkUri many video tracks carry — only EXISTS
+                                        // for videos with an HD thumbnail; everything else 404s,
+                                        // onSuccess never fires, the palette never generates, and the
+                                        // gradient sits on its fallback for a grey song. On error we
+                                        // retry once with `hqdefault.jpg`, which YouTube guarantees for
+                                        // every video. Song artwork (googleusercontent) never matches
+                                        // the replace, so this is a no-op for it.
+                                        var artworkUrl by remember(state.screenData.thumbnailURL) {
+                                            mutableStateOf(state.screenData.thumbnailURL)
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier =
+                                                Modifier
+                                                    .align(Alignment.Center)
+                                                    .background(Color.Transparent)
+                                                    .shadow(
+                                                        elevation = 3.dp,
+                                                        shape = ArtworkShape,
+                                                        spotColor =
+                                                            state.spotShadowColor.copy(
+                                                                alpha = 0.6f,
+                                                            ),
+                                                        ambientColor = Color.Transparent,
+                                                    ),
                                         ) {
-                                            Box(Modifier.fillMaxSize()) {
-                                                MediaPlayerViewWithSubtitle(
-                                                    playerName = MAIN_PLAYER,
-                                                    modifier = Modifier.align(Alignment.Center),
-                                                    shouldShowSubtitle = internalShowSubtitle,
-                                                    shouldPip = false,
-                                                    shouldScaleDownSubtitle = true,
-                                                    timelineState = state.timelineState,
-                                                    lyricsData = state.screenData.lyricsData?.lyrics,
-                                                    translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
-                                                    isInPipMode = state.isInPipMode,
-                                                    mainTextStyle = typo().bodyLarge,
-                                                    translatedTextStyle = typo().bodyMedium,
-                                                )
+                                            AsyncImage(
+                                                model =
+                                                    ImageRequest
+                                                        .Builder(LocalPlatformContext.current)
+                                                        .data(artworkUrl)
+                                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                                        .diskCacheKey(artworkUrl + "BIGGER")
+                                                        .crossfade(550)
+                                                        .build(),
+                                                contentDescription = "",
+                                                onSuccess = {
+                                                    actions.onArtworkBitmap(
+                                                        it.result.image.toImageBitmap(),
+                                                    )
+                                                },
+                                                onError = {
+                                                    val fallback = artworkUrl?.replace("maxresdefault", "hqdefault")
+                                                    if (fallback != null && fallback != artworkUrl) artworkUrl = fallback
+                                                },
+                                                contentScale = ContentScale.Crop,
+                                                placeholder = rememberHolderPainter(),
+                                                error = rememberHolderPainter(),
+                                                modifier =
+                                                    Modifier
+                                                        .align(Alignment.Center)
+                                                        .padding(3.dp)
+                                                        .then(
+                                                            // Hidden while the video plays, but its box is what
+                                                            // the shadow above is cast from — so it takes the
+                                                            // video frame's shape, or a 16:9 shadow rings a
+                                                            // tall video.
+                                                            if (state.screenData.isVideo && state.shouldShowVideo) {
+                                                                Modifier.aspectRatio(state.videoAspectRatio)
+                                                            } else {
+                                                                Modifier
+                                                                    .fillMaxWidth()
+                                                                    .aspectRatio(if (!state.screenData.isVideo) 1f else 16f / 9)
+                                                            },
+                                                        ).background(Color.Transparent)
+                                                        .clip(
+                                                            ArtworkShape,
+                                                        ).alpha(
+                                                            if (!state.screenData.isVideo || !state.shouldShowVideo) 1f else 0f,
+                                                        ),
+                                            )
+                                        }
+
+                                        // Inline video player (current page + isVideo + shouldShowVideo).
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = state.screenData.isVideo && state.shouldShowVideo,
+                                            modifier = Modifier.align(Alignment.Center),
+                                        ) {
+                                            var internalShowSubtitle by rememberSaveable {
+                                                mutableStateOf(true)
                                             }
+                                            // The frame takes the video's own shape, fitted into the
+                                            // square slot: a wide video spans its width, a tall one
+                                            // its height. The slot itself never changes, so nothing
+                                            // below the artwork moves.
                                             Box(
                                                 modifier =
                                                     Modifier
-                                                        .fillMaxSize()
-                                                        .clickable(
-                                                            onClick = { showHideFullscreenOverlay = !showHideFullscreenOverlay },
-                                                            indication = null,
-                                                            interactionSource =
-                                                                remember {
-                                                                    MutableInteractionSource()
-                                                                },
-                                                        ),
+                                                        .aspectRatio(state.videoAspectRatio)
+                                                        .clip(ArtworkShape)
+                                                        .background(Color.Black),
                                             ) {
-                                                Crossfade(targetState = showHideFullscreenOverlay) {
-                                                    if (it) {
-                                                        Box(
-                                                            modifier =
-                                                                Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(
-                                                                        // The old middle stop (0.15f to overlay)
-                                                                        // hand-approximated a convex falloff;
-                                                                        // smoothstep does that on its own.
-                                                                        smoothScrimBrush(
-                                                                            from = blackMoreOverlay,
-                                                                            to = overlay.copy(alpha = 0f),
-                                                                            startFraction = 0.03f,
-                                                                            endFraction = 0.8f,
-                                                                        ),
-                                                                    ),
-                                                        ) {
-                                                            IconButton(
-                                                                onClick = {
-                                                                    actions.onEnterFullscreenVideo()
-                                                                },
-                                                                Modifier.align(Alignment.TopEnd),
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = SimpIcons.Fullscreen,
-                                                                    contentDescription = "",
-                                                                    tint = Color.White,
-                                                                )
-                                                            }
-                                                            Row(
-                                                                Modifier
-                                                                    .align(Alignment.Center)
-                                                                    .fillMaxWidth(),
-                                                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                                            ) {
-                                                                FilledTonalIconButton(
-                                                                    colors =
-                                                                        IconButtonDefaults.iconButtonColors().copy(
-                                                                            containerColor = Color.Transparent,
-                                                                        ),
-                                                                    modifier =
-                                                                        Modifier
-                                                                            .size(48.dp)
-                                                                            .aspectRatio(1f)
-                                                                            .clip(CircleShape),
-                                                                    onClick = {
-                                                                        actions.onUIEvent(UIEvent.Backward)
+                                                Box(Modifier.fillMaxSize()) {
+                                                    MediaPlayerViewWithSubtitle(
+                                                        playerName = MAIN_PLAYER,
+                                                        modifier = Modifier.align(Alignment.Center),
+                                                        shouldShowSubtitle = internalShowSubtitle,
+                                                        shouldPip = false,
+                                                        shouldScaleDownSubtitle = true,
+                                                        timelineState = state.timelineState,
+                                                        lyricsData = state.screenData.lyricsData?.lyrics,
+                                                        translatedLyricsData = state.screenData.lyricsData?.translatedLyrics?.first,
+                                                        isInPipMode = state.isInPipMode,
+                                                        mainTextStyle = typo().bodyLarge,
+                                                        translatedTextStyle = typo().bodyMedium,
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxSize()
+                                                            .clickable(
+                                                                onClick = { showHideFullscreenOverlay = !showHideFullscreenOverlay },
+                                                                indication = null,
+                                                                interactionSource =
+                                                                    remember {
+                                                                        MutableInteractionSource()
                                                                     },
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = SimpIcons.Replay5,
-                                                                        tint = Color.White,
-                                                                        contentDescription = "",
-                                                                        modifier =
-                                                                            Modifier
-                                                                                .size(36.dp)
-                                                                                .alpha(0.8f),
-                                                                    )
-                                                                }
-                                                                FilledTonalIconButton(
-                                                                    colors =
-                                                                        IconButtonDefaults.iconButtonColors().copy(
-                                                                            containerColor = Color.Transparent,
+                                                            ),
+                                                ) {
+                                                    Crossfade(targetState = showHideFullscreenOverlay) {
+                                                        if (it) {
+                                                            Box(
+                                                                modifier =
+                                                                    Modifier
+                                                                        .fillMaxSize()
+                                                                        .background(
+                                                                            // The old middle stop (0.15f to overlay)
+                                                                            // hand-approximated a convex falloff;
+                                                                            // smoothstep does that on its own.
+                                                                            smoothScrimBrush(
+                                                                                from = blackMoreOverlay,
+                                                                                to = overlay.copy(alpha = 0f),
+                                                                                startFraction = 0.03f,
+                                                                                endFraction = 0.8f,
+                                                                            ),
                                                                         ),
-                                                                    modifier =
-                                                                        Modifier
-                                                                            .size(48.dp)
-                                                                            .aspectRatio(1f)
-                                                                            .clip(CircleShape),
-                                                                    onClick = {
-                                                                        actions.onUIEvent(UIEvent.Forward)
-                                                                    },
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = SimpIcons.Forward5,
-                                                                        tint = Color.White,
-                                                                        contentDescription = "",
-                                                                        modifier =
-                                                                            Modifier
-                                                                                .size(36.dp)
-                                                                                .alpha(0.8f),
-                                                                    )
-                                                                }
-                                                            }
-                                                            if (state.screenData.lyricsData != null) {
+                                                            ) {
                                                                 IconButton(
                                                                     onClick = {
-                                                                        internalShowSubtitle = !internalShowSubtitle
+                                                                        actions.onEnterFullscreenVideo()
                                                                     },
-                                                                    Modifier.align(Alignment.BottomEnd),
+                                                                    Modifier.align(Alignment.TopEnd),
                                                                 ) {
                                                                     Icon(
-                                                                        imageVector =
-                                                                            if (internalShowSubtitle) {
-                                                                                SimpIcons.SubtitlesOff
-                                                                            } else {
-                                                                                SimpIcons.Subtitles
-                                                                            },
+                                                                        imageVector = SimpIcons.Fullscreen,
                                                                         contentDescription = "",
                                                                         tint = Color.White,
                                                                     )
+                                                                }
+                                                                Row(
+                                                                    Modifier
+                                                                        .align(Alignment.Center)
+                                                                        .fillMaxWidth(),
+                                                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                                                ) {
+                                                                    FilledTonalIconButton(
+                                                                        colors =
+                                                                            IconButtonDefaults.iconButtonColors().copy(
+                                                                                containerColor = Color.Transparent,
+                                                                            ),
+                                                                        modifier =
+                                                                            Modifier
+                                                                                .size(48.dp)
+                                                                                .aspectRatio(1f)
+                                                                                .clip(CircleShape),
+                                                                        onClick = {
+                                                                            actions.onUIEvent(UIEvent.Backward)
+                                                                        },
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = SimpIcons.Replay5,
+                                                                            tint = Color.White,
+                                                                            contentDescription = "",
+                                                                            modifier =
+                                                                                Modifier
+                                                                                    .size(36.dp)
+                                                                                    .alpha(0.8f),
+                                                                        )
+                                                                    }
+                                                                    FilledTonalIconButton(
+                                                                        colors =
+                                                                            IconButtonDefaults.iconButtonColors().copy(
+                                                                                containerColor = Color.Transparent,
+                                                                            ),
+                                                                        modifier =
+                                                                            Modifier
+                                                                                .size(48.dp)
+                                                                                .aspectRatio(1f)
+                                                                                .clip(CircleShape),
+                                                                        onClick = {
+                                                                            actions.onUIEvent(UIEvent.Forward)
+                                                                        },
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector = SimpIcons.Forward5,
+                                                                            tint = Color.White,
+                                                                            contentDescription = "",
+                                                                            modifier =
+                                                                                Modifier
+                                                                                    .size(36.dp)
+                                                                                    .alpha(0.8f),
+                                                                        )
+                                                                    }
+                                                                }
+                                                                if (state.screenData.lyricsData != null) {
+                                                                    IconButton(
+                                                                        onClick = {
+                                                                            internalShowSubtitle = !internalShowSubtitle
+                                                                        },
+                                                                        Modifier.align(Alignment.BottomEnd),
+                                                                    ) {
+                                                                        Icon(
+                                                                            imageVector =
+                                                                                if (internalShowSubtitle) {
+                                                                                    SimpIcons.SubtitlesOff
+                                                                                } else {
+                                                                                    SimpIcons.Subtitles
+                                                                                },
+                                                                            contentDescription = "",
+                                                                            tint = Color.White,
+                                                                        )
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -757,74 +762,74 @@ fun NowPlayingContentSpotify(
                                                 }
                                             }
                                         }
-                                    }
-                                } else if (pageTrack != null) {
-                                    // Adjacent page — static thumbnail from Track.thumbnails.
-                                    val staticThumb =
-                                        pageTrack.thumbnails
-                                            ?.maxByOrNull { it.width * it.height }
-                                            ?.url
-                                    val palettePageScope = rememberCoroutineScope()
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier =
-                                            Modifier
-                                                .align(Alignment.Center)
-                                                .background(Color.Transparent)
-                                                .shadow(
-                                                    elevation = 3.dp,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    spotColor = Color.Black.copy(alpha = 0.4f),
-                                                    ambientColor = Color.Transparent,
-                                                ),
-                                    ) {
-                                        AsyncImage(
-                                            model =
-                                                ImageRequest
-                                                    .Builder(LocalPlatformContext.current)
-                                                    .data(staticThumb)
-                                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                                    .diskCacheKey(staticThumb)
-                                                    .crossfade(300)
-                                                    .build(),
-                                            contentDescription = pageTrack.title,
-                                            contentScale = ContentScale.Crop,
-                                            placeholder = rememberHolderPainter(),
-                                            error = rememberHolderPainter(),
-                                            // Feed the per-page palette using the SAME bitmap
-                                            // we just rendered so the Layer 0 gradient backdrop
-                                            // matches what the user sees on screen.
-                                            onSuccess = { state ->
-                                                palettePageScope.launch {
-                                                    pagePaletteState.generate(
-                                                        state.result.image.toImageBitmap(),
-                                                    )
-                                                }
-                                            },
+                                    } else if (pageTrack != null) {
+                                        // Adjacent page — static thumbnail from Track.thumbnails.
+                                        val staticThumb =
+                                            pageTrack.thumbnails
+                                                ?.maxByOrNull { it.width * it.height }
+                                                ?.url
+                                        val palettePageScope = rememberCoroutineScope()
+                                        Box(
+                                            contentAlignment = Alignment.Center,
                                             modifier =
                                                 Modifier
                                                     .align(Alignment.Center)
-                                                    .padding(3.dp)
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(1f)
-                                                    .clip(RoundedCornerShape(8.dp)),
-                                        )
+                                                    .background(Color.Transparent)
+                                                    .shadow(
+                                                        elevation = 3.dp,
+                                                        shape = ArtworkShape,
+                                                        spotColor = Color.Black.copy(alpha = 0.4f),
+                                                        ambientColor = Color.Transparent,
+                                                    ),
+                                        ) {
+                                            AsyncImage(
+                                                model =
+                                                    ImageRequest
+                                                        .Builder(LocalPlatformContext.current)
+                                                        .data(staticThumb)
+                                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                                        .diskCacheKey(staticThumb)
+                                                        .crossfade(300)
+                                                        .build(),
+                                                contentDescription = pageTrack.title,
+                                                contentScale = ContentScale.Crop,
+                                                placeholder = rememberHolderPainter(),
+                                                error = rememberHolderPainter(),
+                                                // Feed the per-page palette using the SAME bitmap
+                                                // we just rendered so the Layer 0 gradient backdrop
+                                                // matches what the user sees on screen.
+                                                onSuccess = { state ->
+                                                    palettePageScope.launch {
+                                                        pagePaletteState.generate(
+                                                            state.result.image.toImageBitmap(),
+                                                        )
+                                                    }
+                                                },
+                                                modifier =
+                                                    Modifier
+                                                        .align(Alignment.Center)
+                                                        .padding(3.dp)
+                                                        .fillMaxWidth()
+                                                        .aspectRatio(1f)
+                                                        .clip(ArtworkShape),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // ── Layer 3: Apple Music's animated artwork (current track) ──
-                        // Not a canvas: it plays the Apple Music style's way, edge to edge at the
-                        // top of the page and dissolving into a mesh of its own colours, under
-                        // controls that never hide. Covers Layers 0–2 once its still is up.
-                        if (pageAnimatedArtwork != null) {
-                            AppleMusicAnimatedArtworkPage(
-                                canvas = pageAnimatedArtwork,
-                                cover = state.screenData.bitmap,
-                                topChrome = topAppBarHeightDp.dp,
-                                pageColor = PlayerBackdropColor,
-                            )
+                            // ── Layer 3: Apple Music's animated artwork (current track) ──
+                            // Not a canvas: it plays the Apple Music style's way, edge to edge at the
+                            // top of the page and dissolving into a mesh of its own colours, under
+                            // controls that never hide. Covers Layers 0–2 once its still is up.
+                            if (pageAnimatedArtwork != null) {
+                                AppleMusicAnimatedArtworkPage(
+                                    canvas = pageAnimatedArtwork,
+                                    cover = state.screenData.bitmap,
+                                    topChrome = topAppBarHeightDp.dp,
+                                    pageColor = PlayerBackdropColor,
+                                )
+                            }
                         }
                     }
                 }
@@ -859,7 +864,10 @@ fun NowPlayingContentSpotify(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(
-                                text = stringResource(Res.string.now_playing_upper),
+                                text =
+                                    stringResource(
+                                        if (state.screenData.isRadioQueue) Res.string.radio_mix_upper else Res.string.now_playing_upper,
+                                    ),
                                 style = typo().bodyMedium,
                                 color = Color.White,
                             )
@@ -873,7 +881,7 @@ fun NowPlayingContentSpotify(
                                     Modifier
                                         .fillMaxWidth()
                                         .wrapContentHeight(align = Alignment.CenterVertically)
-                                        .basicMarquee(
+                                        .titleMarquee(
                                             iterations = Int.MAX_VALUE,
                                             animationMode = MarqueeAnimationMode.Immediately,
                                         ).focusable(),
@@ -992,7 +1000,7 @@ fun NowPlayingContentSpotify(
                                             Modifier
                                                 .fillMaxWidth()
                                                 .padding(horizontal = 20.dp)
-                                                .basicMarquee(
+                                                .titleMarquee(
                                                     iterations = Int.MAX_VALUE,
                                                     animationMode = MarqueeAnimationMode.Immediately,
                                                 ).focusable(),
@@ -1019,7 +1027,7 @@ fun NowPlayingContentSpotify(
                                         state = state,
                                         actions = actions,
                                     )
-                                    if (getPlatform() == Platform.Android) {
+                                    if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
                                         SpotifyPlaybackControls(
                                             state = state,
                                             actions = actions,
@@ -1032,107 +1040,135 @@ fun NowPlayingContentSpotify(
                                         Spacer(Modifier.height(16.dp))
                                     }
                                     // List Bottom Buttons - MODIFIED TO ADD PLAYLIST BUTTON
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .height(32.dp)
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 20.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        // Info + Cast Buttons (Left)
-                                        // weight(fill = false) keeps a long device name from shoving the
-                                        // playlist/queue buttons off the end of this SpaceBetween row.
+                                    LeftToRight {
                                         Row(
-                                            modifier = Modifier.weight(1f, fill = false),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier =
+                                                Modifier
+                                                    .height(32.dp)
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 20.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            IconButton(
-                                                modifier =
-                                                    Modifier
-                                                        .size(24.dp)
-                                                        .aspectRatio(1f)
-                                                        .clip(CircleShape),
-                                                onClick = {
-                                                    actions.onShowInfo()
-                                                },
+                                            // Info + Cast Buttons (Left)
+                                            // weight(fill = false) keeps a long device name from shoving the
+                                            // playlist/queue buttons off the end of this SpaceBetween row.
+                                            Row(
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Icon(imageVector = SimpIcons.Info, tint = Color.White, contentDescription = "")
+                                                IconButton(
+                                                    modifier =
+                                                        Modifier
+                                                            .size(24.dp)
+                                                            .aspectRatio(1f)
+                                                            .clip(CircleShape),
+                                                    onClick = {
+                                                        actions.onShowInfo()
+                                                    },
+                                                ) {
+                                                    Icon(imageVector = SimpIcons.Info, tint = Color.White, contentDescription = "")
+                                                }
+                                                // Where the sound goes: the phone's own outputs and the Cast
+                                                // receivers in one sheet, the same one the Apple Music style opens.
+                                                // Cyan rather than colorScheme.primary: this screen is force-dark whatever
+                                                // the app theme is, so a light-theme primary would sink into the black
+                                                // backdrop. Mirrors the `if (forceDark) Color.Cyan` rule in FullWidthItems.
+                                                IconButton(
+                                                    modifier =
+                                                        Modifier
+                                                            .size(24.dp)
+                                                            .aspectRatio(1f)
+                                                            .clip(CircleShape),
+                                                    onClick = { showOutputSheet = true },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = SimpIcons.Headphones,
+                                                        tint = if (state.castState.isRemote) Color.Cyan else Color.White,
+                                                        contentDescription = stringResource(Res.string.audio_output),
+                                                    )
+                                                }
+                                                // The receiver's name sits beside the output button it belongs to. Weighted so a long
+                                                // name ellipsizes in what is left instead of pushing Comments out of the row.
+                                                AnimatedVisibility(
+                                                    visible = state.castState.isRemote,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                ) {
+                                                    Text(
+                                                        text =
+                                                            stringResource(
+                                                                Res.string.playing_on_device,
+                                                                state.castState.deviceName ?: "Cast",
+                                                            ),
+                                                        style = typo().bodySmall,
+                                                        color = Color.Cyan,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                // Comments: YouTube Music's comment sheet for this track. The bubble
+                                                // fills its 20×20 live area, so its corners reach 13.3dp from the
+                                                // centre, past the 24dp circle the buttons beside it clip to: this
+                                                // one clips to 28dp in the same 24dp slot.
+                                                Box(modifier = Modifier.size(24.dp)) {
+                                                    IconButton(
+                                                        modifier =
+                                                            Modifier
+                                                                .requiredSize(28.dp)
+                                                                .clip(CircleShape),
+                                                        onClick = {
+                                                            actions.onShowComments()
+                                                        },
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = SimpIcons.CommentOutline,
+                                                            tint = Color.White,
+                                                            contentDescription = stringResource(Res.string.comments),
+                                                        )
+                                                    }
+                                                }
                                             }
-                                            // Where the sound goes: the phone's own outputs and the Cast
-                                            // receivers in one sheet, the same one the Apple Music style opens.
-                                            // Cyan rather than colorScheme.primary: this screen is force-dark whatever
-                                            // the app theme is, so a light-theme primary would sink into the black
-                                            // backdrop. Mirrors the `if (forceDark) Color.Cyan` rule in FullWidthItems.
-                                            IconButton(
-                                                modifier =
-                                                    Modifier
-                                                        .size(24.dp)
-                                                        .aspectRatio(1f)
-                                                        .clip(CircleShape),
-                                                onClick = { showOutputSheet = true },
-                                            ) {
-                                                Icon(
-                                                    imageVector = SimpIcons.Headphones,
-                                                    tint = if (state.castState.isRemote) Color.Cyan else Color.White,
-                                                    contentDescription = stringResource(Res.string.audio_output),
-                                                )
-                                            }
-                                            AnimatedVisibility(visible = state.castState.isRemote) {
-                                                Text(
-                                                    text =
-                                                        stringResource(
-                                                            Res.string.playing_on_device,
-                                                            state.castState.deviceName ?: "Cast",
-                                                        ),
-                                                    style = typo().bodySmall,
-                                                    color = Color.Cyan,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
 
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            // NEW: Add to Playlist Button (Center-Right)
-                                            IconButton(
-                                                modifier =
-                                                    Modifier
-                                                        .size(24.dp)
-                                                        .aspectRatio(1f)
-                                                        .clip(CircleShape),
-                                                onClick = {
-                                                    actions.onShowAddToPlaylist()
-                                                },
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Icon(
-                                                    imageVector = SimpIcons.PlaylistAdd,
-                                                    tint = Color.White,
-                                                    contentDescription = "Add to Playlist",
-                                                )
-                                            }
+                                                // NEW: Add to Playlist Button (Center-Right)
+                                                IconButton(
+                                                    modifier =
+                                                        Modifier
+                                                            .size(24.dp)
+                                                            .aspectRatio(1f)
+                                                            .clip(CircleShape),
+                                                    onClick = {
+                                                        actions.onShowAddToPlaylist()
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = SimpIcons.PlaylistAdd,
+                                                        tint = Color.White,
+                                                        contentDescription = "Add to Playlist",
+                                                    )
+                                                }
 
-                                            // Queue Button (Right)
-                                            IconButton(
-                                                modifier =
-                                                    Modifier
-                                                        .size(24.dp)
-                                                        .aspectRatio(1f)
-                                                        .clip(CircleShape),
-                                                onClick = {
-                                                    actions.onShowQueue()
-                                                },
-                                            ) {
-                                                Icon(
-                                                    imageVector = SimpIcons.QueueMusic,
-                                                    tint = Color.White,
-                                                    contentDescription = "",
-                                                )
+                                                // Queue Button (Right)
+                                                IconButton(
+                                                    modifier =
+                                                        Modifier
+                                                            .size(24.dp)
+                                                            .aspectRatio(1f)
+                                                            .clip(CircleShape),
+                                                    onClick = {
+                                                        actions.onShowQueue()
+                                                    },
+                                                ) {
+                                                    Icon(
+                                                        imageVector = SimpIcons.QueueMusic,
+                                                        tint = Color.White,
+                                                        contentDescription = "",
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1206,7 +1242,7 @@ fun NowPlayingContentSpotify(
                                                                     .fillMaxWidth()
                                                                     .padding(horizontal = 20.dp)
                                                                     .padding(bottom = 4.dp)
-                                                                    .basicMarquee(
+                                                                    .titleMarquee(
                                                                         iterations = Int.MAX_VALUE,
                                                                         animationMode = MarqueeAnimationMode.Immediately,
                                                                     ).focusable(),
@@ -1230,7 +1266,7 @@ fun NowPlayingContentSpotify(
                                                                         .fillMaxWidth()
                                                                         .padding(horizontal = 20.dp)
                                                                         .padding(bottom = 8.dp)
-                                                                        .basicMarquee(
+                                                                        .titleMarquee(
                                                                             iterations = Int.MAX_VALUE,
                                                                             animationMode = MarqueeAnimationMode.Immediately,
                                                                         ).focusable(),
@@ -1423,6 +1459,18 @@ fun NowPlayingContentSpotify(
                                                         stringResource(Res.string.lyrics_provider_betterlyrics)
                                                     }
 
+                                                    LyricsProvider.LRC_RED -> {
+                                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.lrc_red))
+                                                    }
+
+                                                    LyricsProvider.KUGOU -> {
+                                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.kugou))
+                                                    }
+
+                                                    LyricsProvider.NETEASE -> {
+                                                        stringResource(Res.string.lyrics_provided_by, stringResource(Res.string.netease))
+                                                    }
+
                                                     else -> {
                                                         ""
                                                     }
@@ -1470,8 +1518,8 @@ fun NowPlayingContentSpotify(
                                                     .diskCacheKey(thumb)
                                                     .crossfade(550)
                                                     .build(),
-                                            placeholder = rememberHolderPainter(isVideo = true),
-                                            error = rememberHolderPainter(isVideo = true),
+                                            placeholder = rememberHolderPainter(),
+                                            error = rememberHolderPainter(),
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             // No explicit clip: the ElevatedCard already clips to
@@ -1550,7 +1598,7 @@ fun NowPlayingContentSpotify(
                                         text =
                                             stringResource(
                                                 Res.string.view_count,
-                                                "%,d".format(state.screenData.songInfoData?.viewCount),
+                                                com.rnfverse.rnfmusic.extension.formatGroupedNumber(state.screenData.songInfoData?.viewCount),
                                             ),
                                         style = typo().labelMedium,
                                         color = Color.White,
@@ -1660,12 +1708,17 @@ fun NowPlayingContentSpotify(
                                             .fillMaxWidth()
                                             .wrapContentHeight(
                                                 align = Alignment.CenterVertically,
-                                            ).basicMarquee(
+                                            ).titleMarquee(
                                                 iterations = Int.MAX_VALUE,
                                                 animationMode = MarqueeAnimationMode.Immediately,
                                             ).focusable(),
                                 )
-                                LazyRow(verticalAlignment = Alignment.CenterVertically) {
+                                val artistRowState = rememberLazyListState()
+                                LazyRow(
+                                    modifier = Modifier.mouseDragScroll(artistRowState),
+                                    state = artistRowState,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     item {
                                         AnimatedVisibility(visible = state.screenData.isExplicit) {
                                             ExplicitBadge(
@@ -1689,7 +1742,7 @@ fun NowPlayingContentSpotify(
                                                     .fillMaxWidth()
                                                     .wrapContentHeight(
                                                         align = Alignment.CenterVertically,
-                                                    ).basicMarquee(
+                                                    ).titleMarquee(
                                                         iterations = Int.MAX_VALUE,
                                                         animationMode = MarqueeAnimationMode.Immediately,
                                                     ).focusable(),
@@ -1797,8 +1850,8 @@ internal fun NowPlayingTrackInfoRow(
                         .diskCacheKey(state.screenData.thumbnailURL + "BIGGER")
                         .crossfade(true)
                         .build(),
-                placeholder = rememberHolderPainter(),
-                error = rememberHolderPainter(),
+                placeholder = rememberHolderPainter(square = true),
+                error = rememberHolderPainter(square = true),
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 modifier =
@@ -1807,7 +1860,7 @@ internal fun NowPlayingTrackInfoRow(
                         .width(55.dp)
                         .padding(end = 10.dp)
                         .clip(
-                            RoundedCornerShape(4.dp),
+                            ArtworkShape,
                         ).align(Alignment.CenterVertically),
             )
         }
@@ -1822,14 +1875,16 @@ internal fun NowPlayingTrackInfoRow(
                     Modifier
                         .fillMaxWidth()
                         .wrapContentHeight(align = Alignment.CenterVertically)
-                        .basicMarquee(
+                        .titleMarquee(
                             iterations = Int.MAX_VALUE,
                             animationMode = MarqueeAnimationMode.Immediately,
                         ).focusable(),
             )
             Spacer(modifier = Modifier.height(3.dp))
+            val artistRowState = rememberLazyListState()
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().mouseDragScroll(artistRowState),
+                state = artistRowState,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 item(state.screenData.isExplicit) {
@@ -1853,7 +1908,7 @@ internal fun NowPlayingTrackInfoRow(
                             Modifier
                                 .fillMaxWidth()
                                 .wrapContentHeight(align = Alignment.CenterVertically)
-                                .basicMarquee(
+                                .titleMarquee(
                                     iterations = Int.MAX_VALUE,
                                     animationMode = MarqueeAnimationMode.Immediately,
                                 ).focusable()
@@ -1866,44 +1921,19 @@ internal fun NowPlayingTrackInfoRow(
         }
         if (state.isUserLoggedIn) {
             Spacer(modifier = Modifier.size(16.dp))
-            Crossfade(
-                targetState = state.likeStatus,
+            IconButton(
+                modifier =
+                    Modifier
+                        .size(24.dp)
+                        .aspectRatio(1f)
+                        .clip(
+                            CircleShape,
+                        ),
+                onClick = {
+                    actions.onAddToYouTubeLiked()
+                },
             ) {
-                if (it) {
-                    IconButton(
-                        modifier =
-                            Modifier
-                                .size(24.dp)
-                                .aspectRatio(1f)
-                                .clip(
-                                    CircleShape,
-                                ),
-                        onClick = {
-                            actions.onAddToYouTubeLiked()
-                        },
-                    ) {
-                        Icon(imageVector = SimpIcons.CheckCircle, tint = Color.White, contentDescription = "")
-                    }
-                } else {
-                    IconButton(
-                        modifier =
-                            Modifier
-                                .size(24.dp)
-                                .aspectRatio(1f)
-                                .clip(
-                                    CircleShape,
-                                ),
-                        onClick = {
-                            actions.onAddToYouTubeLiked()
-                        },
-                    ) {
-                        Icon(
-                            imageVector = SimpIcons.AddCircleOutline,
-                            tint = Color.White,
-                            contentDescription = "",
-                        )
-                    }
-                }
+                YouTubeLikedGlyph(liked = state.likeStatus, pending = state.youTubeLikePending, videoId = state.videoId, tint = Color.White)
             }
         }
         Spacer(modifier = Modifier.size(12.dp))
@@ -1922,7 +1952,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
     state: NowPlayingContentState,
     actions: NowPlayingContentActions,
     sliderModifier: Modifier = Modifier,
-) {
+) = LeftToRight {
     // Real Slider
     Box(
         Modifier
@@ -1982,7 +2012,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             }
         }
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-            Slider(
+            ValueSlider(
                 // material3 1.5.0-alpha25 keeps a
                 // binary-compatibility overload of Slider that
                 // accepts valueRange and then forwards without
@@ -1992,7 +2022,7 @@ internal fun ColumnScope.SpotifyPlaybackControls(
                 // sliderValue stays on the 0..100 scale that
                 // UIEvent.UpdateProgress and the time labels
                 // are built around.
-                value = state.sliderValue / 100f,
+                value = state.sliderHandover.shown(state.sliderValue / 100f),
                 onValueChangeFinished = {
                     actions.onSliderChangeFinished()
                 },
@@ -2007,22 +2037,25 @@ internal fun ColumnScope.SpotifyPlaybackControls(
                             Alignment.TopCenter,
                         ),
                 track = { sliderState ->
-                    SliderDefaults.Track(
-                        modifier =
-                            Modifier
-                                .height(5.dp),
-                        enabled = true,
-                        sliderState = sliderState,
-                        colors =
-                            SliderDefaults.colors().copy(
-                                thumbColor = state.sliderTrackColor,
-                                activeTrackColor = state.sliderTrackColor,
-                                inactiveTrackColor = Color.Transparent,
-                            ),
-                        thumbTrackGapSize = 0.dp,
-                        drawTick = { _, _ -> },
-                        drawStopIndicator = null,
-                    )
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        HandoverHalo(state.sliderHandover, fraction = state.sliderValue / 100f, height = 5.dp, light = state.crossfadeLight)
+                        SliderDefaults.Track(
+                            modifier =
+                                Modifier
+                                    .height(5.dp),
+                            enabled = true,
+                            sliderState = sliderState,
+                            colors =
+                                SliderDefaults.colors().copy(
+                                    thumbColor = Color.White,
+                                    activeTrackColor = Color.White,
+                                    inactiveTrackColor = Color.Transparent,
+                                ),
+                            thumbTrackGapSize = 0.dp,
+                            drawTick = { _, _ -> },
+                            drawStopIndicator = null,
+                        )
+                    }
                 },
                 thumb = {
                     SliderDefaults.Thumb(
@@ -2040,8 +2073,8 @@ internal fun ColumnScope.SpotifyPlaybackControls(
                             },
                         colors =
                             SliderDefaults.colors().copy(
-                                thumbColor = state.sliderTrackColor,
-                                activeTrackColor = state.sliderTrackColor,
+                                thumbColor = Color.White,
+                                activeTrackColor = Color.White,
                                 inactiveTrackColor = Color.Transparent,
                             ),
                         enabled = true,
@@ -2063,52 +2096,13 @@ internal fun ColumnScope.SpotifyPlaybackControls(
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Left,
         )
-        // Sweep head for the "Crossfading" shimmer, 0..1. Runs
-        // unconditionally: behind the crossfade check it would
-        // restart from zero each time the label appears (same
-        // rationale as MiniPlayer's crossfadeSweep).
-        val sweepTransition = rememberInfiniteTransition(label = "nowPlayingCrossfadeSweep")
-        val crossfadeSweep by sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "nowPlayingSweepHead",
+        CrossfadeLabel(
+            crossfading = state.timelineState.isCrossfading,
+            outgoingCover = state.outgoingCover,
+            incomingCover = state.incomingCover,
+            style = typo().bodyMedium,
+            light = state.crossfadeLight,
         )
-        AnimatedVisibility(
-            enter = fadeIn(),
-            exit = fadeOut(),
-            visible = state.timelineState.isCrossfading,
-        ) {
-            // Same effect as the desktop MiniPlayer label: a
-            // highlight sweeping through the glyphs via a text
-            // brush — no overlay, no clipping.
-            val shimmerSpan = 140f
-            val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
-            val labelColor = typo().bodyMedium.color
-            Text(
-                text = stringResource(Res.string.crossfading),
-                style =
-                    typo().bodyMedium.copy(
-                        brush =
-                            Brush.horizontalGradient(
-                                0f to labelColor.copy(alpha = 0.45f),
-                                // The sweep head is PURE white, not the resting label colour — the label
-                                // colour is an adaptive grey, and a grey gleam reads as no gleam at all.
-                                0.5f to Color.White,
-                                1f to labelColor.copy(alpha = 0.45f),
-                                startX = shimmerHead,
-                                endX = shimmerHead + shimmerSpan,
-                                tileMode = TileMode.Clamp,
-                            ),
-                    ),
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-            )
-        }
         Text(
             text = state.timelineState.lengthLabel(),
             style = typo().bodyMedium,

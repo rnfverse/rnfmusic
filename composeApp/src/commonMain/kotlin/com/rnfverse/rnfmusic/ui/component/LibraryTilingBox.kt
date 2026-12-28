@@ -1,10 +1,13 @@
 package com.rnfverse.rnfmusic.ui.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
@@ -27,6 +33,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,14 +44,18 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.rnfverse.domain.data.model.library.LibraryCollectionPreview
 import com.rnfverse.domain.data.model.library.LibraryOverview
+import com.rnfverse.rnfmusic.Platform
+import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.taste.libraryCardColor
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDynamicPlaylistDestination
 import com.rnfverse.rnfmusic.ui.screen.library.LibraryDynamicPlaylistType
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.typo
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import rnfmusic.composeapp.generated.resources.Res
+import rnfmusic.composeapp.generated.resources.cached
 import rnfmusic.composeapp.generated.resources.downloaded
 import rnfmusic.composeapp.generated.resources.favorite
 import rnfmusic.composeapp.generated.resources.followed
@@ -52,104 +63,184 @@ import rnfmusic.composeapp.generated.resources.library_artist_count
 import rnfmusic.composeapp.generated.resources.library_favorite_empty_hint
 import rnfmusic.composeapp.generated.resources.liked_songs_count
 import rnfmusic.composeapp.generated.resources.most_played
+import rnfmusic.composeapp.generated.resources.replay_mix
+import rnfmusic.composeapp.generated.resources.replay_mix_subtitle
 
 /**
- * The four collections at the top of the Your library tab: Favorite as the wide card, then
- * Followed, Most played and Downloaded. Each card fans out the artwork of its newest items; with
+ * The collections at the top of the Your library tab: Favorite as the wide card, Replay Mix as a
+ * second one under it while local tracking is on ([showReplayMix]), then Followed, Most played and
+ * Downloaded — and on Android, Cached, which turns the row of three into a 2×2
+ * grid (Desktop keeps no song cache). Each card fans out the artwork of its newest items; with
  * nothing in it yet the fan is a set of empty dashed sleeves, so a new user sees the same shapes
- * waiting to be filled rather than a blank card. [overview] is null until the first read lands,
- * and the cards then draw their titles alone.
+ * waiting to be filled rather than a blank card. [overview], [cached] and [replayMix] are null until
+ * their first read lands, and the cards then draw their titles alone.
  */
 @Composable
 fun LibraryTilingBox(
     navController: NavController,
     overview: LibraryOverview?,
+    cached: LibraryCollectionPreview?,
+    replayMix: LibraryCollectionPreview? = null,
+    showReplayMix: Boolean = false,
 ) {
     val container = libraryCardColor()
     val open = { type: LibraryDynamicPlaylistType ->
         navController.navigate(LibraryDynamicPlaylistDestination(type = type.toStringParams()))
     }
+    val followedCard: @Composable (Modifier) -> Unit = { modifier ->
+        CollectionCard(
+            title = Res.string.followed,
+            preview = overview?.followed,
+            countText = overview?.followed?.count?.let { pluralStringResource(Res.plurals.library_artist_count, it, it) },
+            round = true,
+            container = container,
+            gradient = listOf(Color(0xFF2E1E5B), Color(0xFF5B3FD9)),
+            modifier = modifier,
+        ) { open(LibraryDynamicPlaylistType.Followed) }
+    }
+    val mostPlayedCard: @Composable (Modifier) -> Unit = { modifier ->
+        CollectionCard(
+            title = Res.string.most_played,
+            preview = overview?.mostPlayed,
+            countText = overview?.mostPlayed?.count?.let { pluralStringResource(Res.plurals.liked_songs_count, it, it) },
+            round = false,
+            container = container,
+            gradient = listOf(Color(0xFF5A1E1E), Color(0xFFC84B31)),
+            modifier = modifier,
+        ) { open(LibraryDynamicPlaylistType.MostPlayed) }
+    }
+    val downloadedCard: @Composable (Modifier) -> Unit = { modifier ->
+        CollectionCard(
+            title = Res.string.downloaded,
+            preview = overview?.downloaded,
+            countText = overview?.downloaded?.count?.let { pluralStringResource(Res.plurals.liked_songs_count, it, it) },
+            round = false,
+            container = container,
+            gradient = listOf(Color(0xFF0F3D3E), Color(0xFF1A8A7D)),
+            modifier = modifier,
+        ) { open(LibraryDynamicPlaylistType.Downloaded) }
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        FavoriteCard(overview?.favorite, container) { open(LibraryDynamicPlaylistType.Favorite) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CollectionCard(
-                title = Res.string.followed,
-                preview = overview?.followed,
-                countText = overview?.followed?.count?.let { pluralStringResource(Res.plurals.library_artist_count, it, it) },
-                round = true,
+        val favorite = overview?.favorite
+        WideCard(
+            title = Res.string.favorite,
+            subtitle =
+                favorite?.let {
+                    if (it.count == 0) {
+                        stringResource(Res.string.library_favorite_empty_hint)
+                    } else {
+                        pluralStringResource(Res.plurals.liked_songs_count, it.count, it.count)
+                    }
+                },
+            preview = favorite,
+            container = container,
+            gradient = listOf(Color(0xFF4A154B), Color(0xFFD6336C)),
+        ) { open(LibraryDynamicPlaylistType.Favorite) }
+        if (showReplayMix) {
+            WideCard(
+                title = Res.string.replay_mix,
+                subtitle = replayMix?.let { stringResource(Res.string.replay_mix_subtitle) },
+                preview = replayMix,
                 container = container,
-                modifier = Modifier.weight(1f),
-            ) { open(LibraryDynamicPlaylistType.Followed) }
-            CollectionCard(
-                title = Res.string.most_played,
-                preview = overview?.mostPlayed,
-                countText = overview?.mostPlayed?.count?.let { pluralStringResource(Res.plurals.liked_songs_count, it, it) },
-                round = false,
-                container = container,
-                modifier = Modifier.weight(1f),
-            ) { open(LibraryDynamicPlaylistType.MostPlayed) }
-            CollectionCard(
-                title = Res.string.downloaded,
-                preview = overview?.downloaded,
-                countText = overview?.downloaded?.count?.let { pluralStringResource(Res.plurals.liked_songs_count, it, it) },
-                round = false,
-                container = container,
-                modifier = Modifier.weight(1f),
-            ) { open(LibraryDynamicPlaylistType.Downloaded) }
+                gradient = listOf(Color(0xFF172554), Color(0xFF4F46E5)),
+            ) { open(LibraryDynamicPlaylistType.ReplayMix) }
+        }
+        if (getPlatform() == Platform.Android) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                followedCard(Modifier.weight(1f))
+                mostPlayedCard(Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                downloadedCard(Modifier.weight(1f))
+                CollectionCard(
+                    title = Res.string.cached,
+                    preview = cached,
+                    countText = cached?.count?.let { pluralStringResource(Res.plurals.liked_songs_count, it, it) },
+                    round = false,
+                    container = container,
+                    gradient = listOf(Color(0xFF1E293B), Color(0xFF475569)),
+                    modifier = Modifier.weight(1f),
+                ) { open(LibraryDynamicPlaylistType.Cached) }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                followedCard(Modifier.weight(1f))
+                mostPlayedCard(Modifier.weight(1f))
+                downloadedCard(Modifier.weight(1f))
+            }
         }
     }
 }
 
 @Composable
-private fun FavoriteCard(
+private fun WideCard(
+    title: StringResource,
+    subtitle: String?,
     preview: LibraryCollectionPreview?,
     container: Color,
+    gradient: List<Color>,
     onClick: () -> Unit,
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(132.dp),
-        shape = CardShape,
-        colors = CardDefaults.cardColors(containerColor = container),
+    val dynamic = com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.dynamicLibrary
+    val titleColor = if (dynamic) Color.White else MaterialTheme.colorScheme.onSurface
+    val subColor = if (dynamic) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .height(136.dp)
+                .clip(CardShape)
+                .then(
+                    if (dynamic) {
+                        Modifier
+                            .background(Brush.linearGradient(gradient, start = Offset.Zero, end = Offset(900f, 380f)))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CardShape)
+                    } else {
+                        Modifier.background(container)
+                    },
+                ).clickable(onClick = onClick),
     ) {
+        if (dynamic) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent), center = Offset(80f, 40f), radius = 420f)),
+            )
+        }
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp).height(132.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 14.dp)) {
                 Text(
-                    text = stringResource(Res.string.favorite),
-                    style = typo().titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = stringResource(title),
+                    style = typo().titleLarge,
+                    fontWeight = if (dynamic) FontWeight.Bold else FontWeight.Medium,
+                    color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (preview != null) {
+                if (subtitle != null) {
                     Text(
-                        text =
-                            if (preview.count == 0) {
-                                stringResource(Res.string.library_favorite_empty_hint)
-                            } else {
-                                pluralStringResource(Res.plurals.liked_songs_count, preview.count, preview.count)
-                            },
+                        text = subtitle,
                         style = typo().bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
+                        color = subColor,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
             SleeveFan(
                 thumbnails = preview?.thumbnails,
                 slots = 3,
-                sleeve = 74.dp,
-                spread = 40.dp,
-                tilt = 11f,
+                sleeve = 78.dp,
+                spread = 38.dp,
+                tilt = 10f,
                 round = false,
-                ring = container,
-                modifier = Modifier.size(width = 150.dp, height = 110.dp),
+                ring = if (dynamic) Color.White.copy(alpha = 0.45f) else container,
+                modifier = Modifier.size(width = 152.dp, height = 112.dp),
             )
         }
     }
@@ -162,35 +253,56 @@ private fun CollectionCard(
     countText: String?,
     round: Boolean,
     container: Color,
+    gradient: List<Color>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(118.dp),
-        shape = CardShape,
-        colors = CardDefaults.cardColors(containerColor = container),
+    val dynamic = com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.dynamicLibrary
+    val titleColor = if (dynamic) Color.White else MaterialTheme.colorScheme.onSurface
+    val subColor = if (dynamic) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier =
+            modifier
+                .height(122.dp)
+                .clip(CardShape)
+                .then(
+                    if (dynamic) {
+                        Modifier
+                            .background(Brush.linearGradient(gradient, start = Offset.Zero, end = Offset(450f, 360f)))
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), CardShape)
+                    } else {
+                        Modifier.background(container)
+                    },
+                ).clickable(onClick = onClick),
     ) {
-        Box(Modifier.fillMaxWidth().height(118.dp)) {
+        if (dynamic) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.14f), Color.Transparent), center = Offset(60f, 30f), radius = 260f)),
+            )
+        }
+        Box(Modifier.fillMaxSize()) {
             SleeveFan(
                 thumbnails = preview?.thumbnails,
                 slots = 2,
-                sleeve = 40.dp,
+                sleeve = 46.dp,
                 spread = 20.dp,
                 tilt = 9f,
                 round = round,
-                ring = container,
+                ring = if (dynamic) Color.White.copy(alpha = 0.45f) else container,
                 modifier =
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 12.dp, end = 10.dp)
-                        .size(width = 62.dp, height = 46.dp),
+                        .padding(top = 12.dp, end = 12.dp)
+                        .size(width = 68.dp, height = 52.dp),
             )
-            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+            Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
                 Text(
                     text = stringResource(title),
-                    style = typo().labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = if (dynamic) typo().titleSmall else typo().labelSmall,
+                    fontWeight = if (dynamic) FontWeight.Bold else FontWeight.Medium,
+                    color = titleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -198,7 +310,7 @@ private fun CollectionCard(
                     Text(
                         text = countText,
                         style = typo().bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = subColor,
                         maxLines = 1,
                     )
                 }
@@ -225,7 +337,7 @@ private fun SleeveFan(
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
         if (thumbnails == null) return@Box
-        val shape = if (round) CircleShape else RoundedCornerShape(8.dp)
+        val shape = if (round) CircleShape else ArtworkShape
         val covers = thumbnails.take(slots)
         val count = if (covers.isEmpty()) slots else covers.size
         for (i in 0 until count) {
@@ -243,7 +355,7 @@ private fun SleeveFan(
                     model =
                         ImageRequest
                             .Builder(LocalPlatformContext.current)
-                            .data(covers[count - 1 - i])
+                            .data(covers[count - 1 - i].let { if (round) it.asSquareArtistImage() else it })
                             .crossfade(true)
                             .build(),
                     placeholder = rememberHolderPainter(),

@@ -13,14 +13,31 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// Push messages: switched on only when androidApp/google-services.json lists this app's package name
+// (com.rnf.music, used by debug and release alike). Otherwise the build ignores Firebase completely.
+val googleServicesJson = file("google-services.json")
+val firebaseConfigured =
+    googleServicesJson.exists() &&
+        listOf("com.rnf.music").all { pkg ->
+            Regex("\"package_name\"\\s*:\\s*\"" + Regex.escape(pkg) + "\"")
+                .containsMatchIn(googleServicesJson.readText())
+        }
+if (firebaseConfigured) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    logger.warn("RnfMusic: push is off (no androidApp/google-services.json with com.rnf.music).")
+}
+
 android {
     val abis = arrayOf("armeabi-v7a", "arm64-v8a", "x86_64")
 
     namespace = "com.rnfverse.rnfmusic"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
-        applicationId = "com.rnfverse.rnfmusic"
+        applicationId = "com.rnf.music"
         minSdk = 26
         targetSdk = 36
         versionCode =
@@ -71,9 +88,14 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters.add("x86_64")
-            abiFilters.add("armeabi-v7a")
-            abiFilters.add("arm64-v8a")
+            val onlyAbi = providers.gradleProperty("onlyAbi").orNull
+            if (onlyAbi != null) {
+                abiFilters.add(onlyAbi)
+            } else {
+                abiFilters.add("x86_64")
+                abiFilters.add("armeabi-v7a")
+                abiFilters.add("arm64-v8a")
+            }
         }
     }
 
@@ -105,8 +127,6 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
         }
     }
     compileOptions {
@@ -152,10 +172,6 @@ android {
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
         }
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
 }
 
 dependencies {
@@ -180,8 +196,19 @@ dependencies {
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
 
+    // Instant push (Firebase Cloud Messaging). Inert until a google-services.json is added, see RnfPush.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.firebase.auth)
+    // "Continue with Google" for the RnfMusic account.
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
+
     implementation(projects.composeApp)
     implementation(projects.data)
+    // The blog feed check goes through the app's network settings (getEngine).
+    implementation(projects.ktorExt)
 
     if (isFullBuild) {
         implementation(projects.crashlytics)
@@ -208,8 +235,9 @@ sentry {
                 null
             }
         authToken.set(token ?: "")
-        includeProguardMapping.set(true)
-        autoUploadProguardMapping.set(true)
+        val hasSentryToken = !token.isNullOrBlank()
+        includeProguardMapping.set(hasSentryToken)
+        autoUploadProguardMapping.set(hasSentryToken)
     } else {
         includeProguardMapping.set(false)
         autoUploadProguardMapping.set(false)
@@ -217,6 +245,8 @@ sentry {
         includeDependenciesReport.set(false)
         includeSourceContext.set(false)
         includeNativeSources.set(false)
+        // FOSS ships no Sentry SDK: injected AppStartMetrics calls crash it at launch.
+        tracingInstrumentation.enabled.set(false)
     }
     telemetry.set(false)
 }
@@ -265,17 +295,15 @@ if (!isFullBuild) {
         }
     }
 
-    tasks.whenTaskAdded {
-        if (name.contains("injectSentryDebugMetaPropertiesIntoAssetsRelease")) {
-            val cleanSentryMetaTaskName = "cleanSentryMetaForRelease"
-            val cleanSentryMetaTask =
-                tasks.register<CleanSentryMetaTask>(cleanSentryMetaTaskName) {
-                    assetDirectories.from(android.sourceSets.flatMap { it.assets.directories })
-                    buildDirectory.set(layout.buildDirectory)
-                }
-            tasks.named(name).configure {
-                finalizedBy(cleanSentryMetaTask)
-            }
+    val cleanSentryMetaTask =
+        tasks.register<CleanSentryMetaTask>("cleanSentryMetaForRelease") {
+            assetDirectories.from(android.sourceSets.flatMap { it.assets.directories })
+            buildDirectory.set(layout.buildDirectory)
         }
+
+    // Lazy on purpose: whenTaskAdded creates every task as it is registered, and AGP 9.5.0's
+    // Compose Preview task throws while it is created unless unit tests include Android resources.
+    tasks.named { it.contains("injectSentryDebugMetaPropertiesIntoAssetsRelease") }.configureEach {
+        finalizedBy(cleanSentryMetaTask)
     }
 }

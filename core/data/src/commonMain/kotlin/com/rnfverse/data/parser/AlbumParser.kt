@@ -1,11 +1,13 @@
 package com.rnfverse.data.parser
 
+import com.rnfverse.data.parser.formatTrackDuration
 import com.rnfverse.domain.data.model.browse.album.AlbumBrowse
 import com.rnfverse.domain.data.model.browse.album.Track
 import com.rnfverse.domain.data.model.browse.artist.ResultAlbum
 import com.rnfverse.domain.data.model.searchResult.songs.Album
 import com.rnfverse.domain.data.model.searchResult.songs.Artist
 import com.rnfverse.domain.data.model.searchResult.songs.Thumbnail
+import com.rnfverse.domain.utils.LIVE_RESULT_TYPE
 import com.rnfverse.kotlinytmusicscraper.pages.AlbumPage
 import com.rnfverse.logger.Logger
 
@@ -33,10 +35,7 @@ internal fun parseAlbumData(data: AlbumPage): AlbumBrowse {
                     },
                 duration =
                     if (songItem.duration != null) {
-                        "%02d:%02d".format(
-                            (songItem.duration ?: 0) / 60,
-                            (songItem.duration ?: 0) % 60,
-                        )
+                        formatTrackDuration(songItem.duration ?: 0)
                     } else {
                         ""
                     },
@@ -50,7 +49,7 @@ internal fun parseAlbumData(data: AlbumPage): AlbumBrowse {
                 videoType = songItem.musicVideoType,
                 category = null,
                 feedbackTokens = null,
-                resultType = null,
+                resultType = if (songItem.isLive) LIVE_RESULT_TYPE else null,
                 year = data.album.year.toString(),
             ),
         )

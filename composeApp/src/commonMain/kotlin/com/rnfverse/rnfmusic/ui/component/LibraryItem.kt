@@ -2,7 +2,6 @@ package com.rnfverse.rnfmusic.ui.component
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.MarqueeAnimationMode
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -19,7 +18,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,12 +54,15 @@ import com.rnfverse.domain.data.type.RecentlyType
 import com.rnfverse.domain.mediaservice.handler.QueueData
 import com.rnfverse.domain.utils.connectArtists
 import com.rnfverse.domain.utils.toTrack
+import com.rnfverse.rnfmusic.extension.mouseDragScroll
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.ui.component.selection.SongSelectionState
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.AlbumDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.ArtistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.LocalPlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PlaylistDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.list.PodcastDestination
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.LibraryViewModel
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
@@ -135,7 +137,7 @@ fun LibraryItem(
                             .height(35.dp)
                             .wrapContentHeight(align = Alignment.CenterVertically)
                             .weight(1f)
-                            .basicMarquee(
+                            .titleMarquee(
                                 iterations = Int.MAX_VALUE,
                                 animationMode = MarqueeAnimationMode.Immediately,
                             ).focusable(),
@@ -162,7 +164,7 @@ fun LibraryItem(
                                                         listTracks = arrayListOf(item.toTrack()),
                                                         firstPlayedTrack = item.toTrack(),
                                                         playlistId = "RDAMVM${item.videoId}",
-                                                        playlistName = item.title,
+                                                        playlistName = "\"${item.title}\" ${runBlocking { getString(Res.string.radio) }}",
                                                         playlistType = DomainPlaylistType.RADIO,
                                                         continuation = null,
                                                     ),
@@ -238,10 +240,13 @@ fun LibraryItem(
                             }
                         }
                     } else if (state.type is LibraryItemType.CanvasSong) {
+                        val canvasRowState = rememberLazyListState()
                         LazyRow(
-                            Modifier.padding(
-                                top = 10.dp,
-                            ),
+                            Modifier
+                                .padding(
+                                    top = 10.dp,
+                                ).mouseDragScroll(canvasRowState),
+                            state = canvasRowState,
                         ) {
                             items(state.data) { item ->
                                 val song = item as? SongEntity ?: return@items
@@ -285,7 +290,7 @@ fun LibraryItem(
                                             Modifier
                                                 .fillMaxSize()
                                                 .clip(
-                                                    RoundedCornerShape(8.dp),
+                                                    ArtworkShape,
                                                 ),
                                     )
                                     Column(
@@ -304,7 +309,7 @@ fun LibraryItem(
                                                     .fillMaxWidth()
                                                     .wrapContentHeight(
                                                         align = Alignment.CenterVertically,
-                                                    ).basicMarquee(
+                                                    ).titleMarquee(
                                                         iterations = Int.MAX_VALUE,
                                                         animationMode = MarqueeAnimationMode.Immediately,
                                                     ).focusable(),
@@ -328,7 +333,7 @@ fun LibraryItem(
                                                         .weight(1f)
                                                         .wrapContentHeight(
                                                             align = Alignment.CenterVertically,
-                                                        ).basicMarquee(
+                                                        ).titleMarquee(
                                                             iterations = Int.MAX_VALUE,
                                                             animationMode = MarqueeAnimationMode.Immediately,
                                                         ).focusable(),

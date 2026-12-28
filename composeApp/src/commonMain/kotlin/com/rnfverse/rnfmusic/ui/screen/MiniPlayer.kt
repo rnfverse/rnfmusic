@@ -23,7 +23,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MarqueeAnimationMode
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -61,7 +60,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -77,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -99,7 +98,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.navigation.NavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -114,14 +112,17 @@ import com.rnfverse.logger.Logger
 import com.rnfverse.rnfmusic.Platform
 import com.rnfverse.rnfmusic.expect.toggleMiniPlayer
 import com.rnfverse.rnfmusic.expect.ui.PlatformBackdrop
+import com.rnfverse.rnfmusic.extension.LeftToRight
 import com.rnfverse.rnfmusic.extension.elapsedLabel
 import com.rnfverse.rnfmusic.extension.formatDuration
+import com.rnfverse.rnfmusic.extension.titleMarquee
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.component.ExplicitBadge
 import com.rnfverse.rnfmusic.ui.component.HeartCheckBox
 import com.rnfverse.rnfmusic.ui.component.PlayPauseButton
 import com.rnfverse.rnfmusic.ui.component.PlayerControlLayout
 import com.rnfverse.rnfmusic.ui.component.QueueBottomSheet
+import com.rnfverse.rnfmusic.ui.component.ValueSlider
 import com.rnfverse.rnfmusic.ui.component.liquidGlass
 import com.rnfverse.rnfmusic.ui.component.rememberGlassLuminance
 import com.rnfverse.rnfmusic.ui.component.rememberHolderPainter
@@ -134,7 +135,9 @@ import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.icon.VolumeOff
 import com.rnfverse.rnfmusic.ui.icon.VolumeUp
 import com.rnfverse.rnfmusic.ui.screen.player.content.toAudioQualityLabel
+import com.rnfverse.rnfmusic.ui.theme.ArtworkShape
 import com.rnfverse.rnfmusic.ui.theme.LocalIsDarkTheme
+import com.rnfverse.rnfmusic.ui.theme.scaledSp
 import com.rnfverse.rnfmusic.ui.theme.typo
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
 import com.rnfverse.rnfmusic.viewModel.UIEvent
@@ -151,6 +154,14 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private const val TAG = "MiniPlayer"
+
+/**
+ * The mini player animates for as long as music plays (progress retargeted every tick, the wavy ring,
+ * scrolling titles), and on iOS each of those frames re-renders the whole window, its glass blurs
+ * included. Voting 30 halves those frames whenever the mini player is the only thing moving; anything
+ * else that moves (a scroll, a transition) still votes its own rate.
+ */
+private const val MINI_PLAYER_FRAME_RATE = 30f
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -174,12 +185,10 @@ fun MiniPlayer(
 
     val layer = rememberGraphicsLayer()
 
-    // The Desktop capsule is always liquid glass, so it needs the glass code paths whatever the
-    // setting says — both the luminance sampling loop that drives the glass and the theme-following
-    // text colour. Leaving them gated left the capsule with luminance stuck at 0: a 2dp blur and a
-    // 0.12 darken, which is why it looked like a smear rather than glass. The setting still governs
-    // the Android card below.
-    val useGlassSurface = isLiquidGlassEnabled == DataStoreManager.TRUE || getPlatform() == Platform.Desktop
+    // Glass needs both the luminance sampling loop that drives it and the theme-following text
+    // colour; without the loop the glass sits at luminance 0, a 2dp blur and a 0.12 darken, which
+    // reads as a smear. The setting governs the Android card and the Desktop capsule alike.
+    val useGlassSurface = isLiquidGlassEnabled == DataStoreManager.TRUE
     val luminance = rememberGlassLuminance(layer, enabled = useGlassSurface && isVisible)
 
     val isDarkTheme = LocalIsDarkTheme.current
@@ -267,11 +276,12 @@ fun MiniPlayer(
         job4.join()
     }
 
-    if (getPlatform() == Platform.Android) {
+    if (getPlatform() == Platform.Android || getPlatform() == Platform.iOS) {
         // One shape for both the Card and the clip below. They must not diverge: the clip wraps
         // the Card's own background draw, so the larger radius wins and silently becomes the
         // visible one.
-        val miniPlayerShape = CircleShape
+        val miniPlayerCorner = androidx.compose.ui.unit.lerp(8.dp, 36.dp, com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.miniPlayerRoundness)
+        val miniPlayerShape = RoundedCornerShape(miniPlayerCorner)
         // Without glass the card follows the theme, not the playing artwork.
         val cardColor =
             if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
@@ -291,9 +301,10 @@ fun MiniPlayer(
                 ),
             modifier =
                 modifier
+                    .preferredFrameRate(MINI_PLAYER_FRAME_RATE)
                     .then(
                         if (isLiquidGlassEnabled == DataStoreManager.TRUE) {
-                            Modifier.liquidGlass(backdrop, layer, luminance, RoundedCornerShape(16.dp))
+                            Modifier.liquidGlass(backdrop, layer, luminance, miniPlayerShape)
                         } else {
                             Modifier
                         },
@@ -408,6 +419,18 @@ fun MiniPlayer(
                                         amplitude = { p -> if (p > 0f && isPlaying) 1f else 0f },
                                     )
                                 }
+                                val isSpinningDisk = com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.miniPlayerRoundness >= 0.5f
+                                val diskRotation = remember { Animatable(0f) }
+                                LaunchedEffect(isPlaying, isSpinningDisk) {
+                                    if (isPlaying && isSpinningDisk) {
+                                        while (true) {
+                                            diskRotation.animateTo(
+                                                targetValue = diskRotation.value + 360f,
+                                                animationSpec = androidx.compose.animation.core.tween(12000, easing = androidx.compose.animation.core.LinearEasing),
+                                            )
+                                        }
+                                    }
+                                }
                                 AsyncImage(
                                     model =
                                         ImageRequest
@@ -419,11 +442,14 @@ fun MiniPlayer(
                                     error = rememberHolderPainter(),
                                     contentDescription = null,
                                     // Crop in the circle: FillWidth would leave bands around a 16:9 video thumbnail.
-                                    contentScale = if (isFlat) ContentScale.Crop else ContentScale.FillWidth,
+                                    contentScale = if (isFlat || isSpinningDisk) ContentScale.Crop else ContentScale.FillWidth,
                                     modifier =
                                         Modifier
                                             .size(if (isFlat) 26.dp else 40.dp)
-                                            .clip(if (isFlat) CircleShape else RoundedCornerShape(4.dp)),
+                                            .clip(if (isFlat || isSpinningDisk) CircleShape else ArtworkShape)
+                                            .graphicsLayer {
+                                                if (isSpinningDisk) rotationZ = diskRotation.value % 360f
+                                            },
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
@@ -476,7 +502,7 @@ fun MiniPlayer(
                                                     .fillMaxWidth()
                                                     .wrapContentHeight(
                                                         align = Alignment.CenterVertically,
-                                                    ).basicMarquee(
+                                                    ).titleMarquee(
                                                         iterations = Int.MAX_VALUE,
                                                         animationMode = MarqueeAnimationMode.Immediately,
                                                     ).focusable(),
@@ -493,7 +519,7 @@ fun MiniPlayer(
                                             }
                                             Text(
                                                 text = (songEntity?.artistName?.connectArtists() ?: ""),
-                                                style = if (isFlat) typo().bodySmall.copy(fontSize = 10.sp) else typo().bodySmall,
+                                                style = if (isFlat) typo().bodySmall.copy(fontSize = scaledSp(10)) else typo().bodySmall,
                                                 maxLines = 1,
                                                 color = if (isFlat) MaterialTheme.colorScheme.onSurfaceVariant else textColor,
                                                 modifier =
@@ -501,7 +527,7 @@ fun MiniPlayer(
                                                         .weight(1f)
                                                         .wrapContentHeight(
                                                             align = Alignment.CenterVertically,
-                                                        ).basicMarquee(
+                                                        ).titleMarquee(
                                                             iterations = Int.MAX_VALUE,
                                                             animationMode = MarqueeAnimationMode.Immediately,
                                                         ).focusable(),
@@ -569,21 +595,23 @@ fun MiniPlayer(
                                     horizontal = 10.dp,
                                 ).align(Alignment.BottomCenter),
                     ) {
-                        LinearProgressIndicator(
-                            progress = { animatedProgress },
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(
-                                        color = Color.Transparent,
-                                        shape = RoundedCornerShape(4.dp),
-                                    ),
-                            color = textColor,
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round,
-                            drawStopIndicator = {},
-                        )
+                        LeftToRight {
+                            LinearProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(
+                                            color = Color.Transparent,
+                                            shape = RoundedCornerShape(4.dp),
+                                        ),
+                                color = textColor,
+                                trackColor = Color.Transparent,
+                                strokeCap = StrokeCap.Round,
+                                drawStopIndicator = {},
+                            )
+                        }
                     }
                 }
             }
@@ -593,23 +621,7 @@ fun MiniPlayer(
         // use the theme foreground token instead of the artwork-luminance colour.
         val textColor = MaterialTheme.colorScheme.onBackground
 
-        // Crossfade cue: a label on the artist line, nothing on the bar itself. The Now Playing
-        // screen cycles the track through hues for this, which on a 2dp hairline reads as a
-        // rendering fault rather than as a transition.
-        // Head of the highlight that travels through the "Crossfading" label, 0..1. Runs
-        // unconditionally: putting it behind the crossfade check would restart the animation from
-        // zero each time the label appears, so the sweep would jump rather than continue.
-        val sweepTransition = rememberInfiniteTransition(label = "miniPlayerCrossfadeSweep")
-        val crossfadeSweep by sweepTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    animation = tween(3200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            label = "miniPlayerSweepHead",
-        )
+        // Crossfade cue: a label on the artist line, nothing on the bar itself.
         val progressColor = textColor
 
         var isSliding by rememberSaveable {
@@ -644,14 +656,20 @@ fun MiniPlayer(
         // Apple Music-style floating capsule: transport on the left, the track and its slim
         // progress slider in the middle, the action cluster on the right. Size and placement come
         // from the caller (App.kt), so the capsule keeps a fixed width and floats over content.
-        // Always liquid glass, not gated on the setting: the capsule IS the glass shape here, and
-        // falling back to a haze blur gives a dark smear instead of a floating pill.
+        // Without glass it is an opaque theme surface, the Android flat card's colour; a haze blur
+        // instead gives a dark smear rather than a floating pill.
         val capsuleShape = RoundedCornerShape(50)
         val density = LocalDensity.current
         Box(
             modifier
-                .liquidGlass(backdrop, layer, luminance, capsuleShape, blurScale = 1.2f)
-                .clip(capsuleShape)
+                .preferredFrameRate(MINI_PLAYER_FRAME_RATE)
+                .then(
+                    if (useGlassSurface) {
+                        Modifier.liquidGlass(backdrop, layer, luminance, capsuleShape, blurScale = 1.2f)
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceContainer, capsuleShape)
+                    },
+                ).clip(capsuleShape)
                 .clickable {
                     onClick()
                 },
@@ -719,7 +737,7 @@ fun MiniPlayer(
                     // centred all along, the DIGITS were not. This centres and hugs the glyphs.
                     val scrubberDigits =
                         typo().bodySmall.copy(
-                            lineHeight = 11.sp,
+                            lineHeight = scaledSp(11),
                             lineHeightStyle =
                                 LineHeightStyle(
                                     alignment = LineHeightStyle.Alignment.Center,
@@ -751,7 +769,7 @@ fun MiniPlayer(
                             modifier =
                                 Modifier
                                     .size(32.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(ArtworkShape)
                                     .hoverable(artworkInteraction),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -806,7 +824,7 @@ fun MiniPlayer(
                                 text = (songEntity?.title ?: "").toString(),
                                 // labelSmall is 14sp — oversized against a 40dp artwork; keep its
                                 // weight, drop the size a notch.
-                                style = typo().labelSmall.copy(fontSize = 12.sp),
+                                style = typo().labelSmall.copy(fontSize = scaledSp(12)),
                                 color = textColor,
                                 maxLines = 1,
                                 modifier =
@@ -814,7 +832,7 @@ fun MiniPlayer(
                                         .fillMaxWidth()
                                         .wrapContentHeight(
                                             align = Alignment.CenterVertically,
-                                        ).basicMarquee(
+                                        ).titleMarquee(
                                             iterations = Int.MAX_VALUE,
                                             animationMode = MarqueeAnimationMode.Immediately,
                                         ).focusable(),
@@ -851,6 +869,20 @@ fun MiniPlayer(
                                     // right through the glyphs. TextStyle takes a brush directly,
                                     // so the gradient paints the text itself — no overlay, no
                                     // clipping, and it keeps working whatever the label's width.
+                                    // Head of the highlight that travels through the label, 0..1. It lives here, inside the
+                                    // label, so it only runs while "Crossfading" is showing: an endless animation that is
+                                    // always on keeps the whole app producing frames even when nothing moves.
+                                    val sweepTransition = rememberInfiniteTransition(label = "miniPlayerCrossfadeSweep")
+                                    val crossfadeSweep by sweepTransition.animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 1f,
+                                        animationSpec =
+                                            infiniteRepeatable(
+                                                animation = tween(3200, easing = LinearEasing),
+                                                repeatMode = RepeatMode.Restart,
+                                            ),
+                                        label = "miniPlayerSweepHead",
+                                    )
                                     val shimmerSpan = 140f
                                     val shimmerHead = crossfadeSweep * (shimmerSpan * 3f) - shimmerSpan
                                     Text(
@@ -1095,71 +1127,73 @@ fun MiniPlayer(
                                         modifier = Modifier.weight(1f).fillMaxWidth(),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                            // A vertical Slider is a horizontal one rotated a quarter
-                                            // turn: graphicsLayer rotates the drawing AND the pointer
-                                            // input, so drag direction follows the visual.
-                                            Slider(
-                                                value = volumeValue,
-                                                onValueChangeFinished = {
-                                                    isVolumeSliding = false
-                                                    sharedViewModel.onUIEvent(
-                                                        UIEvent.UpdateVolume(volumeValue.coerceIn(0f, 1f)),
-                                                    )
-                                                },
-                                                onValueChange = {
-                                                    isVolumeSliding = true
-                                                    volumeValue = it
-                                                },
-                                                valueRange = 0f..1f,
-                                                modifier =
-                                                    Modifier
-                                                        .graphicsLayer {
-                                                            // transformOrigin(0, 0) and place(-width, 0) below are
-                                                            // a pair — they only work together. Dropping the origin
-                                                            // and centring the rotation leaves the slider drawn
-                                                            // outside its own node, where the popup's clip() eats
-                                                            // it and nothing shows at all.
-                                                            rotationZ = 270f
-                                                            transformOrigin = TransformOrigin(0f, 0f)
-                                                        }.layout { measurable, constraints ->
-                                                            val placeable =
-                                                                measurable.measure(
-                                                                    Constraints(
-                                                                        minWidth = constraints.minHeight,
-                                                                        maxWidth = constraints.maxHeight,
-                                                                        minHeight = constraints.minWidth,
-                                                                        maxHeight = constraints.maxWidth,
-                                                                    ),
-                                                                )
-                                                            layout(placeable.height, placeable.width) {
-                                                                placeable.place(-placeable.width, 0)
-                                                            }
-                                                        }.width(VOLUME_SLIDER_LENGTH),
-                                                track = { sliderState ->
-                                                    SliderDefaults.Track(
-                                                        modifier =
-                                                            Modifier
-                                                                .height(4.dp),
-                                                        enabled = true,
-                                                        sliderState = sliderState,
-                                                        colors =
-                                                            SliderDefaults.colors().copy(
-                                                                thumbColor = textColor,
-                                                                activeTrackColor = textColor,
-                                                                inactiveTrackColor = textColor.copy(alpha = 0.3f),
-                                                            ),
-                                                        thumbTrackGapSize = 0.dp,
-                                                        drawTick = { _, _ -> },
-                                                        drawStopIndicator = null,
-                                                    )
-                                                },
-                                                thumb = {
-                                                    // No thumb: it never sat visually centred on the rotated track, and the
-                                                    // slider drags the same without one — the active/inactive split marks the level.
-                                                    Spacer(Modifier.size(0.dp))
-                                                },
-                                            )
+                                        LeftToRight {
+                                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                                                // A vertical Slider is a horizontal one rotated a quarter
+                                                // turn: graphicsLayer rotates the drawing AND the pointer
+                                                // input, so drag direction follows the visual.
+                                                ValueSlider(
+                                                    value = volumeValue,
+                                                    onValueChangeFinished = {
+                                                        isVolumeSliding = false
+                                                        sharedViewModel.onUIEvent(
+                                                            UIEvent.UpdateVolume(volumeValue.coerceIn(0f, 1f)),
+                                                        )
+                                                    },
+                                                    onValueChange = {
+                                                        isVolumeSliding = true
+                                                        volumeValue = it
+                                                    },
+                                                    valueRange = 0f..1f,
+                                                    modifier =
+                                                        Modifier
+                                                            .graphicsLayer {
+                                                                // transformOrigin(0, 0) and place(-width, 0) below are
+                                                                // a pair — they only work together. Dropping the origin
+                                                                // and centring the rotation leaves the slider drawn
+                                                                // outside its own node, where the popup's clip() eats
+                                                                // it and nothing shows at all.
+                                                                rotationZ = 270f
+                                                                transformOrigin = TransformOrigin(0f, 0f)
+                                                            }.layout { measurable, constraints ->
+                                                                val placeable =
+                                                                    measurable.measure(
+                                                                        Constraints(
+                                                                            minWidth = constraints.minHeight,
+                                                                            maxWidth = constraints.maxHeight,
+                                                                            minHeight = constraints.minWidth,
+                                                                            maxHeight = constraints.maxWidth,
+                                                                        ),
+                                                                    )
+                                                                layout(placeable.height, placeable.width) {
+                                                                    placeable.place(-placeable.width, 0)
+                                                                }
+                                                            }.width(VOLUME_SLIDER_LENGTH),
+                                                    track = { sliderState ->
+                                                        SliderDefaults.Track(
+                                                            modifier =
+                                                                Modifier
+                                                                    .height(4.dp),
+                                                            enabled = true,
+                                                            sliderState = sliderState,
+                                                            colors =
+                                                                SliderDefaults.colors().copy(
+                                                                    thumbColor = textColor,
+                                                                    activeTrackColor = textColor,
+                                                                    inactiveTrackColor = textColor.copy(alpha = 0.3f),
+                                                                ),
+                                                            thumbTrackGapSize = 0.dp,
+                                                            drawTick = { _, _ -> },
+                                                            drawStopIndicator = null,
+                                                        )
+                                                    },
+                                                    thumb = {
+                                                        // No thumb: it never sat visually centred on the rotated track, and the
+                                                        // slider drags the same without one — the active/inactive split marks the level.
+                                                        Spacer(Modifier.size(0.dp))
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
                                     Icon(
@@ -1206,7 +1240,7 @@ private fun CapsuleProgress(
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = LeftToRight {
     Box(
         modifier = modifier.height(16.dp),
         contentAlignment = Alignment.Center,
@@ -1242,7 +1276,7 @@ private fun CapsuleProgress(
                             strokeCap = StrokeCap.Round,
                         )
                     } else {
-                        Slider(
+                        ValueSlider(
                             // Fraction, not 0..100 — see the note in NowPlayingScreen: material3 alpha25
                             // drops valueRange on its binary-compatibility overload.
                             value = sliderValue / 100f,

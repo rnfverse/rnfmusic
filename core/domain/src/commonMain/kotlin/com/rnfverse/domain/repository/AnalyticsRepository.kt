@@ -2,6 +2,9 @@ package com.rnfverse.domain.repository
 
 import com.rnfverse.domain.data.entities.analytics.PlaybackEventEntity
 import com.rnfverse.domain.data.model.analytics.AnalyticsPeriodStats
+import com.rnfverse.domain.data.model.analytics.ListeningYear
+import com.rnfverse.domain.data.model.analytics.GenreStats
+import com.rnfverse.domain.data.entities.analytics.query.ArtistListening
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedAlbum
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedArtist
 import com.rnfverse.domain.data.entities.analytics.query.TopPlayedArtistTime
@@ -87,4 +90,47 @@ interface AnalyticsRepository {
         startTimestamp: LocalDateTime,
         endTimestamp: LocalDateTime,
     ): AnalyticsPeriodStats
+
+    /** Removes the listening history (play events) recorded inside the range. */
+    suspend fun deleteListeningInRange(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    )
+
+    /** Removes the whole listening history (all play events). */
+    suspend fun deleteAllListening()
+
+    /** Seconds listened on each local calendar day in the range (days with no listening are absent). */
+    suspend fun getDailyListeningSeconds(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): Map<kotlinx.datetime.LocalDate, Long>
+
+
+    /** Plays per day and the milestones of one calendar year, 1 January to 31 December. */
+    suspend fun getListeningYear(year: Int): ListeningYear
+
+    /** The genres played inside the span, grouped by genre id; see [GenreStats.from]. */
+    suspend fun getGenreStats(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+    ): GenreStats
+
+    /**
+     * Looks up the genres of at most [limit] of the span's most played songs that were never looked
+     * up, three at a time. [onProgress] gets how many are left after each song. Returns when done or
+     * cancelled; meant to run only while the Analytics screen is open.
+     */
+    suspend fun fillMissingGenres(
+        startTimestamp: LocalDateTime,
+        endTimestamp: LocalDateTime,
+        limit: Int = 50,
+        onProgress: suspend (remaining: Int) -> Unit = {},
+    )
+
+    /** Plays, listened seconds and first play of one artist on every device, as they change. */
+    fun getArtistListening(channelId: String): Flow<ArtistListening>
+
+    /** The artist's most played song, null when none was played. */
+    fun getArtistTopSong(channelId: String): Flow<TopPlayedTracks?>
 }

@@ -1,18 +1,42 @@
 ## Legal Disclaimer & Terms of Use
 
 ### 1. 100% Free, Open-Source & Strictly Non-Commercial
-RnfMusic is a fully open-source project (FOSS) created purely for educational purposes and personal use. **We do not sell this application, nor do we monetize it in any way.** There are no advertisements, no premium features, no subscriptions, and no hidden fees within the app. This project has absolutely no commercial value or financial intent.
+RNFMUSIC is an independently developed, open-source software project created for educational purposes, personal use, and the enjoyment of music.
+The application is provided free of charge and is not intended to generate revenue through advertisements, subscriptions, premium features, or hidden fees.
+RNFMUSIC is developed with the goal of providing an accessible and customizable music experience without charging users for its core functionality.
 
-### 2. A Custom Browser with Content Filtering
-RnfMusic acts strictly as a specialized, third-party web browser and client. It simply parses the publicly available website content and APIs of YouTube and YouTube Music, rendering them in a custom user interface. The ad-free experience it provides is fundamentally no different from using a standard web browser (like Chrome, Firefox, or Brave) equipped with a common ad-blocking extension (such as uBlock Origin).
+### 2. A Specialized Music Client with Content Filtering
+RNFMUSIC functions as a third-party music client that interacts with publicly accessible services and content provided by YouTube and YouTube Music.
+It uses its own application code, interface, and implementation to access and present music-related content through supported third-party services.
+Certain features may involve content filtering and alternative presentation of publicly accessible information.
+RNFMUSIC is an independent project and is not affiliated with, endorsed by, or officially associated with Google, YouTube, or YouTube Music.
 
-### 3. Support Content Creators
-We deeply respect the hard work of artists, musicians, and content creators. **We strongly encourage all users to subscribe to [YouTube Premium](https://www.youtube.com/premium).** Purchasing a Premium subscription is the best way to financially support the creators you listen to and ensure the continued growth of the platform. RnfMusic is built as a proof-of-concept for developers and enthusiasts, not to harm creators' revenues.
+### 3. Support Artists & Content Creators
+We deeply respect the creativity, dedication, and hard work of artists, musicians, composers, producers, and content creators.
+Music is made possible by the people behind it, and their contributions deserve recognition and support.
+We strongly encourage users to support their favourite artists through official music platforms, subscriptions, purchases, and other legitimate channels.
+Supporting official services, including YouTube Premium, helps contribute to the broader music and creator ecosystem.
+RNFMUSIC is intended as an independent software project, not as a replacement for supporting the creators whose work makes music possible.
 
 ### 4. No Hosting of Copyrighted Material
-We do not host, upload, distribute, or store any audio, video, or copyrighted media files on our own servers. All content accessed through this application is stored entirely on Google's/YouTube's servers and remains the property of their respective copyright owners. The app merely acts as a conduit to stream publicly accessible links.
+RNFMUSIC does not host, upload, distribute, or maintain copyrighted music, audio, video, or other media files on its own servers.
+Content accessed through the application is provided by third-party services and remains the property of its respective copyright owners.
+RNFMUSIC acts as a client interface for accessing available third-party content. It does not claim ownership or copyright over any externally provided media.
 
 ### 5. User Responsibility & Legal Contact
-The software is provided "AS IS", without warranty of any kind. The developers of RnfMusic do not encourage or condone piracy. Users are solely responsible for ensuring their usage of this app complies with their local copyright laws and the Terms of Service of the platforms they access.
+RNFMUSIC is provided on an "AS IS" and "AS AVAILABLE" basis, without warranties or guarantees of any kind.
+Users are solely responsible for ensuring that their use of the application complies with applicable local laws, copyright regulations, and the terms of service of the third-party platforms they access.
+The developers do not encourage or condone copyright infringement, unauthorized redistribution, or any unlawful use of copyrighted material.
+Users are encouraged to review the policies and terms of the services integrated into the application before using them.
+For technical issues, project-related questions, or legal concerns regarding RNFMUSIC's original source code and development, please contact the project maintainer through the official GitHub repository.
 
-Because we do not host any media files, we cannot process DMCA takedown requests for audio or video content. However, if you represent a copyright holder or have legal concerns regarding the open-source code itself, please contact us via email at: **ndtminh2608@gmail.com**
+### 6. Third-Party Services & Intellectual Property
+RNFMUSIC may rely on third-party platforms, services, interfaces, and resources to provide its functionality.
+All third-party trademarks, logos, services, and copyrighted materials belong to their respective owners.
+RNFMUSIC is an independent project and does not claim ownership, partnership, sponsorship, or endorsement from any third-party service provider.
+Any concerns regarding third-party content should be directed to the respective copyright holders or service providers.
+Because we do not host any media files, we cannot process DMCA takedown requests for audio or video content. However, if you represent a copyright holder or have legal concerns regarding the open-source code itself, please contact us via email at: rnfsupport@gmail.com
+
+RNFMUSIC — Made with ❤️ for music lovers.
+
+© 2026 RNFMUSIC. All rights reserved.

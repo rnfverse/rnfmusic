@@ -42,6 +42,7 @@ import com.rnfverse.rnfmusic.extension.greyScale
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.HomeDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.library.RnfMixDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.MixForYouDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.search.SearchDestination
 import com.rnfverse.rnfmusic.ui.theme.typo
@@ -71,13 +72,7 @@ fun AppBottomNavigationBar(
     // Library here while keeping the ordinal they were declared with, so that the numbering stays
     // stable whether or not those tabs are present.
     val bottomNavScreens =
-        listOfNotNull(
-            BottomNavScreen.Home,
-            BottomNavScreen.MixForYou.takeIf { showMixForYouTab },
-            BottomNavScreen.Analytics.takeIf { showAnalyticsTab },
-            BottomNavScreen.Library,
-            BottomNavScreen.Search,
-        )
+        dockTabs(showAnalyticsTab, showMixForYouTab)
     var selectedIndex by rememberSaveable {
         mutableIntStateOf(
             when (startDestination) {
@@ -86,6 +81,7 @@ fun AppBottomNavigationBar(
                 is LibraryDestination -> BottomNavScreen.Library.ordinal
                 is AnalyticsDestination -> BottomNavScreen.Analytics.ordinal
                 is MixForYouDestination -> BottomNavScreen.MixForYou.ordinal
+                is RnfMixDestination -> BottomNavScreen.RnfMix.ordinal
                 else -> BottomNavScreen.Home.ordinal // Default to Home if not recognized
             },
         )
@@ -98,6 +94,11 @@ fun AppBottomNavigationBar(
             (!showMixForYouTab && selectedIndex == BottomNavScreen.MixForYou.ordinal)
         ) {
             selectedIndex = BottomNavScreen.Home.ordinal
+        }
+    }
+    LaunchedEffect(bottomNavScreens.map { it.ordinal }) {
+        if (bottomNavScreens.none { it.ordinal == selectedIndex }) {
+            selectedIndex = bottomNavScreens.first().ordinal
         }
     }
     val selectTab: (BottomNavScreen) -> Unit = { screen ->
@@ -178,20 +179,27 @@ internal fun FlatTabBar(
     var dragPosition by remember { mutableStateOf<Float?>(null) }
     val indicatorOffset by animateDpAsState(
         tabWidth * (dragPosition ?: selectedPosition.coerceAtLeast(0).toFloat()),
-        // Under the finger while dragging; on release it springs to the tab it was let go on.
-        animationSpec = if (dragPosition != null) snap() else spring(visibilityThreshold = Dp.VisibilityThreshold),
+        // Fluid spring slide between tabs; tracks finger directly while dragging.
+        animationSpec =
+            if (dragPosition != null) {
+                snap()
+            } else {
+                spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = Dp.VisibilityThreshold)
+            },
         label = "flatBarIndicator",
     )
     // The tab under the indicator lights up as it is dragged across.
     val activePosition = dragPosition?.roundToInt() ?: selectedPosition
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val barRadius = androidx.compose.ui.unit.lerp(8.dp, FlatBarHeight / 2, com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.navBarRoundness)
+    val indicatorRadius = androidx.compose.ui.unit.lerp(6.dp, FlatIndicatorHeight / 2, com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.navBarRoundness)
     Box(
         modifier =
             modifier
                 .height(FlatBarHeight)
                 .width(fullWidth)
                 // Also what cuts the full-width tabs down to the surface while the bar is folding.
-                .clip(RoundedCornerShape(FlatBarHeight / 2))
+                .clip(RoundedCornerShape(barRadius))
                 .background(capsuleColor),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -232,7 +240,7 @@ internal fun FlatTabBar(
                             Modifier
                                 .offset(x = indicatorOffset)
                                 .size(width = tabWidth, height = FlatIndicatorHeight)
-                                .clip(RoundedCornerShape(FlatIndicatorHeight / 2))
+                                .clip(RoundedCornerShape(indicatorRadius))
                                 .background(indicatorColor),
                     )
                 }
@@ -250,7 +258,7 @@ internal fun FlatTabBar(
                                 Modifier
                                     .width(tabWidth)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(FlatIndicatorHeight / 2))
+                                    .clip(RoundedCornerShape(indicatorRadius))
                                     .clickable { onTabSelected(screen) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -284,11 +292,12 @@ internal fun FlatSearchButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchRadius = androidx.compose.ui.unit.lerp(8.dp, FlatIndicatorHeight / 2, com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.navBarRoundness)
     Box(
         modifier =
             modifier
                 .size(FlatIndicatorHeight)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(searchRadius))
                 .background(
                     if (selected) {
                         MaterialTheme.colorScheme.surfaceContainerHighest
@@ -399,13 +408,7 @@ fun AppNavigationRail(
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     // See the note in AppBottomNavigationBar: `ordinal` is the tab's identity, not its position.
     val bottomNavScreens =
-        listOfNotNull(
-            BottomNavScreen.Home,
-            BottomNavScreen.MixForYou.takeIf { showMixForYouTab },
-            BottomNavScreen.Analytics.takeIf { showAnalyticsTab },
-            BottomNavScreen.Library,
-            BottomNavScreen.Search,
-        )
+        dockTabs(showAnalyticsTab, showMixForYouTab)
     var selectedIndex by rememberSaveable {
         mutableIntStateOf(
             when (startDestination) {
@@ -414,6 +417,7 @@ fun AppNavigationRail(
                 is LibraryDestination -> BottomNavScreen.Library.ordinal
                 is AnalyticsDestination -> BottomNavScreen.Analytics.ordinal
                 is MixForYouDestination -> BottomNavScreen.MixForYou.ordinal
+                is RnfMixDestination -> BottomNavScreen.RnfMix.ordinal
                 else -> BottomNavScreen.Home.ordinal // Default to Home if not recognized
             },
         )
@@ -428,6 +432,11 @@ fun AppNavigationRail(
             selectedIndex = BottomNavScreen.Home.ordinal
         }
     }
+    LaunchedEffect(bottomNavScreens.map { it.ordinal }) {
+        if (bottomNavScreens.none { it.ordinal == selectedIndex }) {
+            selectedIndex = bottomNavScreens.first().ordinal
+        }
+    }
     NavigationRail {
         Spacer(Modifier.height(16.dp))
         Box(Modifier.padding(horizontal = 16.dp)) {
@@ -439,7 +448,7 @@ fun AppNavigationRail(
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(Res.drawable.mono),
+                    painter = painterResource(Res.drawable.circle_app_icon),
                     contentDescription = null,
                     modifier =
                         Modifier

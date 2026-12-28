@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards
 
+import com.rnfverse.rnfmusic.ui.component.asSquareArtistImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +71,7 @@ fun WrappedTopArtistsCard(
                 .fillMaxHeight(PORTRAIT_FRACTION),
         ) {
             WrappedArtwork(
-                url = leader.artist.thumbnails,
+                url = leader.artist.thumbnails.asSquareArtistImage(),
                 modifier = Modifier.fillMaxSize(),
             )
             Box(Modifier.fillMaxSize().background(portraitScrim(MaterialTheme.colorScheme.background)))
@@ -160,7 +161,7 @@ private fun RunnerUpRow(artist: WrappedArtist) {
             modifier = Modifier.width(12.dp),
         )
         WrappedArtwork(
-            url = artist.artist.thumbnails,
+            url = artist.artist.thumbnails.asSquareArtistImage(),
             modifier = Modifier.size(26.dp).clip(CircleShape),
         )
         Text(

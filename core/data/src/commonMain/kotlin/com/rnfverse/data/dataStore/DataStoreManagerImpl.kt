@@ -10,7 +10,17 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.rnfverse.common.SELECTED_LANGUAGE
 import com.rnfverse.common.SUPPORTED_LANGUAGE
 import com.rnfverse.common.SponsorBlockType
+import com.rnfverse.domain.data.model.discord.DiscordSession
+import com.rnfverse.domain.data.model.lyrics.LyricsSource
+import com.rnfverse.domain.data.model.lyrics.LyricsSourceOrder
+import com.rnfverse.domain.data.model.lyrics.LyricsSourceSetting
 import com.rnfverse.domain.data.model.network.ProxyConfiguration
+import com.rnfverse.domain.data.player.CrossfeedLevel
+import com.rnfverse.domain.data.player.EightDDirection
+import com.rnfverse.domain.data.player.EightDEffect
+import com.rnfverse.domain.data.player.EqualizerSettings
+import com.rnfverse.domain.data.player.ModulationType
+import com.rnfverse.domain.data.player.NightLevel
 import com.rnfverse.domain.data.player.ReverbPreset
 import com.rnfverse.domain.manager.DataStoreManager
 import com.rnfverse.domain.manager.DataStoreManager.Values.AI_PROVIDER_GEMINI
@@ -28,6 +38,7 @@ import com.rnfverse.logger.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
@@ -480,15 +491,57 @@ internal class DataStoreManagerImpl(
         }
     }
 
-    override val lyricsProvider =
-        settingsDataStore.data.map { preferences ->
-            preferences[LYRICS_PROVIDER] ?: RNFMUSIC
-        }
+    // Every write to the settings file re-emits it (the playback position does every few seconds), and a new
+    // list makes the app ask for the playing song's lyrics again, hence distinctUntilChanged.
+    override val lyricsSources: Flow<List<LyricsSourceSetting>> =
+        settingsDataStore.data
+            .map { preferences ->
+                LyricsSourceOrder.read(
+                    stored = preferences[LYRICS_SOURCES],
+                    mainProvider = preferences[LYRICS_PROVIDER] ?: RNFMUSIC,
+                    spotifyOn = preferences[SPOTIFY_LYRICS] == TRUE,
+                )
+            }.distinctUntilChanged()
 
-    override suspend fun setLyricsProvider(provider: String) {
+    override suspend fun setLyricsSources(sources: List<LyricsSourceSetting>) {
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
-                settings[LYRICS_PROVIDER] = provider
+                settings[LYRICS_SOURCES] = LyricsSourceOrder.write(sources)
+                LyricsSourceOrder.mainProvider(sources)?.let { settings[LYRICS_PROVIDER] = it }
+                sources.firstOrNull { it.source == LyricsSource.SPOTIFY }?.let { settings[SPOTIFY_LYRICS] = if (it.enabled) TRUE else FALSE }
+            }
+        }
+    }
+
+    override val preferWordSyncedLyrics: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[LYRICS_PREFER_WORD_SYNC] == TRUE }.distinctUntilChanged()
+
+    override suspend fun setPreferWordSyncedLyrics(prefer: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LYRICS_PREFER_WORD_SYNC] = if (prefer) TRUE else FALSE
+            }
+        }
+    }
+
+    override val youtubeTranscriptForVideos: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[LYRICS_YOUTUBE_TRANSCRIPT_FOR_VIDEOS] == TRUE }.distinctUntilChanged()
+
+    override suspend fun setYoutubeTranscriptForVideos(on: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LYRICS_YOUTUBE_TRANSCRIPT_FOR_VIDEOS] = if (on) TRUE else FALSE
+            }
+        }
+    }
+
+    override val youtubeAutoCaptions: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[LYRICS_YOUTUBE_AUTO_CAPTIONS] == TRUE }.distinctUntilChanged()
+
+    override suspend fun setYoutubeAutoCaptions(on: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LYRICS_YOUTUBE_AUTO_CAPTIONS] = if (on) TRUE else FALSE
             }
         }
     }
@@ -557,6 +610,52 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    override val skipAiArtists =
+        settingsDataStore.data.map { preferences ->
+            preferences[SKIP_AI_ARTISTS] ?: FALSE
+        }
+
+    override suspend fun setSkipAiArtists(skip: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SKIP_AI_ARTISTS] = if (skip) TRUE else FALSE
+            }
+        }
+    }
+
+    override val skipDislikedSongs: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[SKIP_DISLIKED_SONGS] == TRUE }.distinctUntilChanged()
+
+    override suspend fun setSkipDislikedSongs(skip: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SKIP_DISLIKED_SONGS] = if (skip) TRUE else FALSE
+            }
+        }
+    }
+
+    override val pauseWhenMuted: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[PAUSE_WHEN_MUTED] == TRUE }.distinctUntilChanged()
+
+    override suspend fun setPauseWhenMuted(pause: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[PAUSE_WHEN_MUTED] = if (pause) TRUE else FALSE
+            }
+        }
+    }
+
+    override val resumeLongTracks: Flow<Boolean> =
+        settingsDataStore.data.map { preferences -> preferences[RESUME_LONG_TRACKS] != FALSE }.distinctUntilChanged()
+
+    override suspend fun setResumeLongTracks(resume: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[RESUME_LONG_TRACKS] = if (resume) TRUE else FALSE
+            }
+        }
+    }
+
     override val playerVolume: Flow<Float> =
         settingsDataStore.data.map { preferences ->
             preferences[PLAYER_VOLUME] ?: 1.0f
@@ -611,31 +710,22 @@ internal class DataStoreManagerImpl(
         }
     }
 
-    override val equalizerBands: Flow<String> =
-        settingsDataStore.data.map { preferences ->
-            preferences[EQUALIZER_BANDS] ?: ""
-        }
+    override val equalizerCurve: Flow<EqualizerSettings> =
+        settingsDataStore.data
+            .map { preferences ->
+                EqualizerSettings(
+                    bandsDb = EqualizerSettings.parseBands(preferences[EQUALIZER_BANDS].orEmpty()),
+                    preampDb = preferences[EQUALIZER_PREAMP]?.toFloatOrNull() ?: 0f,
+                    autoEqProfile = preferences[EQUALIZER_AUTOEQ_PROFILE].orEmpty(),
+                )
+            }.distinctUntilChanged()
 
-    override suspend fun setEqualizerBands(bandsDb: List<Float>) {
+    override suspend fun setEqualizerCurve(curve: EqualizerSettings) {
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
-                // Blank when flat, so "no equalizer" and "an equalizer set to zero" are the same
-                // stored state and neither installs a filter chain.
-                settings[EQUALIZER_BANDS] =
-                    if (bandsDb.all { it == 0f }) "" else bandsDb.joinToString(",")
-            }
-        }
-    }
-
-    override val equalizerPreamp: Flow<Float> =
-        settingsDataStore.data.map { preferences ->
-            preferences[EQUALIZER_PREAMP]?.toFloatOrNull() ?: 0f
-        }
-
-    override suspend fun setEqualizerPreamp(preampDb: Float) {
-        withContext(Dispatchers.IO) {
-            settingsDataStore.edit { settings ->
-                settings[EQUALIZER_PREAMP] = preampDb.toString()
+                settings[EQUALIZER_BANDS] = EqualizerSettings.formatBands(curve.bandsDb)
+                settings[EQUALIZER_PREAMP] = curve.preampDb.toString()
+                settings[EQUALIZER_AUTOEQ_PROFILE] = curve.autoEqProfile
             }
         }
     }
@@ -658,22 +748,12 @@ internal class DataStoreManagerImpl(
             preferences[EQUALIZER_AUTOEQ_PROFILE] ?: ""
         }
 
-    override suspend fun setEqualizerAutoEqProfile(
-        label: String,
-        bandsDb: List<Float>,
-    ) {
-        withContext(Dispatchers.IO) {
-            settingsDataStore.edit { settings ->
-                settings[EQUALIZER_AUTOEQ_PROFILE] =
-                    if (label.isBlank()) "" else label + "\n" + bandsDb.joinToString(",")
-            }
-        }
-    }
+    override val equalizerPerOutput: Flow<Boolean> = switch(EQUALIZER_PER_OUTPUT)
 
-    override val delayEnabled: Flow<String> =
-        settingsDataStore.data.map { preferences ->
-            preferences[DELAY_ENABLED] ?: FALSE
-        }
+    override suspend fun setEqualizerPerOutput(enabled: Boolean) = store(EQUALIZER_PER_OUTPUT, if (enabled) TRUE else FALSE)
+
+    // Delay was removed from Settings; a saved "on" must not keep echoing with no way to stop it.
+    override val delayEnabled: Flow<String> = settingsDataStore.data.map { FALSE }
 
     override suspend fun setDelayEnabled(enabled: Boolean) {
         withContext(Dispatchers.IO) {
@@ -764,6 +844,105 @@ internal class DataStoreManagerImpl(
                 settings[REVERB_MIX] = mix.toString()
             }
         }
+    }
+
+    override val eightDEnabled: Flow<String> =
+        settingsDataStore.data.map { it[EIGHT_D_ENABLED] ?: FALSE }
+
+    override suspend fun setEightDEnabled(enabled: Boolean) {
+        settingsDataStore.edit { it[EIGHT_D_ENABLED] = if (enabled) TRUE else FALSE }
+    }
+
+    override val eightDDirection: Flow<String> =
+        settingsDataStore.data.map { EightDDirection.fromStored(it[EIGHT_D_DIRECTION].orEmpty()).name }
+
+    override suspend fun setEightDDirection(direction: EightDDirection) {
+        settingsDataStore.edit { it[EIGHT_D_DIRECTION] = direction.name }
+    }
+
+    override val eightDPeriodSeconds: Flow<Float> =
+        settingsDataStore.data.map {
+            EightDEffect.normalizePeriod(it[EIGHT_D_PERIOD_SECONDS]?.toFloatOrNull() ?: EightDEffect.DEFAULT_PERIOD_SECONDS)
+        }
+
+    override suspend fun setEightDPeriodSeconds(seconds: Float) {
+        settingsDataStore.edit { it[EIGHT_D_PERIOD_SECONDS] = EightDEffect.normalizePeriod(seconds).toString() }
+    }
+
+    override val modulationEnabled: Flow<Boolean> = switch(MODULATION_ENABLED)
+
+    override suspend fun setModulationEnabled(enabled: Boolean) = store(MODULATION_ENABLED, if (enabled) TRUE else FALSE)
+
+    override val modulationType: Flow<ModulationType> =
+        settingsDataStore.data.map { ModulationType.fromStored(it[MODULATION_TYPE].orEmpty()) }.distinctUntilChanged()
+
+    override suspend fun setModulationType(type: ModulationType) = store(MODULATION_TYPE, type.name)
+
+    override val modulationSpeedHz: Flow<Float> = number(MODULATION_SPEED_HZ, 0.8f)
+
+    override suspend fun setModulationSpeedHz(speedHz: Float) = store(MODULATION_SPEED_HZ, speedHz.toString())
+
+    override val modulationDepth: Flow<Float> = number(MODULATION_DEPTH, 0.4f)
+
+    override suspend fun setModulationDepth(depth: Float) = store(MODULATION_DEPTH, depth.toString())
+
+    override val modulationMix: Flow<Float> = number(MODULATION_MIX, 0.5f)
+
+    override suspend fun setModulationMix(mix: Float) = store(MODULATION_MIX, mix.toString())
+
+    override val distortionEnabled: Flow<Boolean> = settingsDataStore.data.map { false }
+
+    override suspend fun setDistortionEnabled(enabled: Boolean) = store(DISTORTION_ENABLED, if (enabled) TRUE else FALSE)
+
+    override val distortionAmount: Flow<Float> = number(DISTORTION_AMOUNT, 0.3f)
+
+    override suspend fun setDistortionAmount(amount: Float) = store(DISTORTION_AMOUNT, amount.toString())
+
+    override val crossfeedEnabled: Flow<Boolean> = switch(CROSSFEED_ENABLED)
+
+    override suspend fun setCrossfeedEnabled(enabled: Boolean) = store(CROSSFEED_ENABLED, if (enabled) TRUE else FALSE)
+
+    override val crossfeedLevel: Flow<CrossfeedLevel> =
+        settingsDataStore.data.map { CrossfeedLevel.fromStored(it[CROSSFEED_LEVEL].orEmpty()) }.distinctUntilChanged()
+
+    override suspend fun setCrossfeedLevel(level: CrossfeedLevel) = store(CROSSFEED_LEVEL, level.name)
+
+    override val nightModeEnabled: Flow<Boolean> = switch(NIGHT_MODE_ENABLED)
+
+    override suspend fun setNightModeEnabled(enabled: Boolean) = store(NIGHT_MODE_ENABLED, if (enabled) TRUE else FALSE)
+
+    override val nightModeLevel: Flow<NightLevel> =
+        settingsDataStore.data.map { NightLevel.fromStored(it[NIGHT_MODE_LEVEL].orEmpty()) }.distinctUntilChanged()
+
+    override suspend fun setNightModeLevel(level: NightLevel) = store(NIGHT_MODE_LEVEL, level.name)
+
+    override val outputMixEnabled: Flow<Boolean> = switch(OUTPUT_MIX_ENABLED)
+
+    override suspend fun setOutputMixEnabled(enabled: Boolean) = store(OUTPUT_MIX_ENABLED, if (enabled) TRUE else FALSE)
+
+    // On until changed: the switch above says "mono and balance", so the first flick has to do something.
+    override val outputMono: Flow<Boolean> =
+        settingsDataStore.data.map { it[OUTPUT_MONO] != FALSE }.distinctUntilChanged()
+
+    override suspend fun setOutputMono(mono: Boolean) = store(OUTPUT_MONO, if (mono) TRUE else FALSE)
+
+    override val outputBalance: Flow<Float> = number(OUTPUT_BALANCE, 0f)
+
+    override suspend fun setOutputBalance(balance: Float) = store(OUTPUT_BALANCE, balance.toString())
+
+    private fun switch(key: Preferences.Key<String>): Flow<Boolean> =
+        settingsDataStore.data.map { it[key] == TRUE }.distinctUntilChanged()
+
+    private fun number(
+        key: Preferences.Key<String>,
+        default: Float,
+    ): Flow<Float> = settingsDataStore.data.map { it[key]?.toFloatOrNull() ?: default }.distinctUntilChanged()
+
+    private suspend fun store(
+        key: Preferences.Key<String>,
+        value: String,
+    ) {
+        withContext(Dispatchers.IO) { settingsDataStore.edit { it[key] = value } }
     }
 
     override val syncFollowToYouTube: Flow<String> =
@@ -978,7 +1157,7 @@ internal class DataStoreManagerImpl(
 
     override val nowPlayingStyle =
         settingsDataStore.data.map { preferences ->
-            preferences[NOW_PLAYING_STYLE] ?: DataStoreManager.NOW_PLAYING_STYLE_SPOTIFY
+            preferences[NOW_PLAYING_STYLE] ?: DataStoreManager.NOW_PLAYING_STYLE_RNF
         }
 
     override suspend fun setNowPlayingStyle(style: String) {
@@ -991,7 +1170,7 @@ internal class DataStoreManagerImpl(
 
     override val lyricsStyle =
         settingsDataStore.data.map { preferences ->
-            preferences[LYRICS_STYLE] ?: DataStoreManager.LYRICS_STYLE_CLASSIC
+            preferences[LYRICS_STYLE] ?: DataStoreManager.LYRICS_STYLE_RNF
         }
 
     override suspend fun setLyricsStyle(style: String) {
@@ -1498,6 +1677,46 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    // Defaults to FALSE for the same reason as autoDownloadLikedSongs.
+    override val smartDownloadsEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SMART_DOWNLOADS_ENABLED] ?: FALSE
+        }
+
+    override suspend fun setSmartDownloadsEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SMART_DOWNLOADS_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val smartDownloadsCount: Flow<Int> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SMART_DOWNLOADS_COUNT] ?: 50
+        }
+
+    override suspend fun setSmartDownloadsCount(count: Int) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SMART_DOWNLOADS_COUNT] = count
+            }
+        }
+    }
+
+    override val smartDownloadsLastRun: Flow<Long> =
+        settingsDataStore.data.map { preferences ->
+            preferences[SMART_DOWNLOADS_LAST_RUN] ?: 0L
+        }
+
+    override suspend fun setSmartDownloadsLastRun(time: Long) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[SMART_DOWNLOADS_LAST_RUN] = time
+            }
+        }
+    }
+
     override val youtubeSubtitleLanguage =
         settingsDataStore.data.map { preferences ->
             val languageValue = language.first()
@@ -1594,11 +1813,15 @@ internal class DataStoreManagerImpl(
         }
     }
 
+    // One instance: MiniPlayer collects this on every recomposition, and a new Flow each time
+    // restarted its DataStore collector at every progress tick.
+    private val _enableLiquidGlass =
+        settingsDataStore.data.map { preferences ->
+            preferences[LIQUID_GLASS] ?: FALSE
+        }
+
     override val enableLiquidGlass: Flow<String>
-        get() =
-            settingsDataStore.data.map { preferences ->
-                preferences[LIQUID_GLASS] ?: FALSE
-            }
+        get() = _enableLiquidGlass
 
     override suspend fun setEnableLiquidGlass(enable: Boolean) {
         withContext(Dispatchers.IO) {
@@ -1645,6 +1868,38 @@ internal class DataStoreManagerImpl(
             }
         }
         Logger.i("Auth", if (token.isEmpty()) "Discord: token cleared" else "Discord: token saved")
+    }
+
+    override val discordSession: Flow<DiscordSession?> =
+        settingsDataStore.data.map { preferences ->
+            val accessToken = preferences[DISCORD_ACCESS_TOKEN]
+            val refreshToken = preferences[DISCORD_REFRESH_TOKEN]
+            if (accessToken.isNullOrEmpty() || refreshToken.isNullOrEmpty()) {
+                null
+            } else {
+                DiscordSession(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    expiresAtMs = preferences[DISCORD_TOKEN_EXPIRES_AT] ?: 0L,
+                )
+            }
+        }
+
+    override suspend fun setDiscordSession(session: DiscordSession?) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                if (session == null) {
+                    settings.remove(DISCORD_ACCESS_TOKEN)
+                    settings.remove(DISCORD_REFRESH_TOKEN)
+                    settings.remove(DISCORD_TOKEN_EXPIRES_AT)
+                } else {
+                    settings[DISCORD_ACCESS_TOKEN] = session.accessToken
+                    settings[DISCORD_REFRESH_TOKEN] = session.refreshToken
+                    settings[DISCORD_TOKEN_EXPIRES_AT] = session.expiresAtMs
+                }
+            }
+        }
+        Logger.i("Auth", if (session == null) "Discord: OAuth session cleared" else "Discord: OAuth session saved")
     }
 
     override val richPresenceEnabled: Flow<String> =
@@ -1699,6 +1954,43 @@ internal class DataStoreManagerImpl(
         withContext(Dispatchers.IO) {
             settingsDataStore.edit { settings ->
                 settings[LASTFM_SCROBBLE_ENABLED] = if (enabled) TRUE else FALSE
+            }
+        }
+    }
+
+    override val listenBrainzToken: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[LISTENBRAINZ_TOKEN] ?: ""
+        }
+
+    override val listenBrainzUsername: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[LISTENBRAINZ_USERNAME] ?: ""
+        }
+
+    /** Written as a pair in one edit, like [setLastfmSession]; an empty token clears both. */
+    override suspend fun setListenBrainzSession(
+        token: String,
+        username: String,
+    ) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LISTENBRAINZ_TOKEN] = token
+                settings[LISTENBRAINZ_USERNAME] = if (token.isEmpty()) "" else username
+            }
+        }
+        Logger.i("Auth", if (token.isEmpty()) "ListenBrainz: token cleared" else "ListenBrainz: token saved")
+    }
+
+    override val listenBrainzScrobbleEnabled: Flow<String> =
+        settingsDataStore.data.map { preferences ->
+            preferences[LISTENBRAINZ_SCROBBLE_ENABLED] ?: TRUE
+        }
+
+    override suspend fun setListenBrainzScrobbleEnabled(enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingsDataStore.edit { settings ->
+                settings[LISTENBRAINZ_SCROBBLE_ENABLED] = if (enabled) TRUE else FALSE
             }
         }
     }
@@ -1813,7 +2105,14 @@ internal class DataStoreManagerImpl(
         val CROSSFADE_DJ_MODE = stringPreferencesKey("crossfade_dj_mode")
         val CROSSFADE_SKIP_ALBUM = stringPreferencesKey("crossfade_skip_album")
         val AUTO_DOWNLOAD_LIKED_SONGS = stringPreferencesKey("auto_download_liked_songs")
+        val SMART_DOWNLOADS_ENABLED = stringPreferencesKey("smart_downloads_enabled")
+        val SMART_DOWNLOADS_COUNT = intPreferencesKey("smart_downloads_count")
+        val SMART_DOWNLOADS_LAST_RUN = longPreferencesKey("smart_downloads_last_run")
         val LYRICS_PROVIDER = stringPreferencesKey("lyrics_provider")
+        val LYRICS_SOURCES = stringPreferencesKey("lyrics_sources")
+        val LYRICS_PREFER_WORD_SYNC = stringPreferencesKey("lyrics_prefer_word_sync")
+        val LYRICS_YOUTUBE_TRANSCRIPT_FOR_VIDEOS = stringPreferencesKey("lyrics_youtube_transcript_for_videos")
+        val LYRICS_YOUTUBE_AUTO_CAPTIONS = stringPreferencesKey("lyrics_youtube_auto_captions")
         val TRANSLATION_LANGUAGE = stringPreferencesKey("translation_language")
         val USE_TRANSLATION_LANGUAGE = stringPreferencesKey("use_translation_language")
 
@@ -1822,6 +2121,10 @@ internal class DataStoreManagerImpl(
         val WATCH_VIDEO_INSTEAD_OF_PLAYING_AUDIO =
             stringPreferencesKey("watch_video_instead_of_playing_audio")
         val RADIO_AUDIO_ONLY = stringPreferencesKey("radio_audio_only")
+        val SKIP_AI_ARTISTS = stringPreferencesKey("skip_ai_artists")
+        val SKIP_DISLIKED_SONGS = stringPreferencesKey("skip_disliked_songs")
+        val PAUSE_WHEN_MUTED = stringPreferencesKey("pause_when_muted")
+        val RESUME_LONG_TRACKS = stringPreferencesKey("resume_long_tracks")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
         val PLAYER_VOLUME = floatPreferencesKey("player_volume")
         val SPDC = stringPreferencesKey("sp_dc")
@@ -1832,13 +2135,31 @@ internal class DataStoreManagerImpl(
         val EQUALIZER_ENABLED = stringPreferencesKey("equalizer_enabled")
         val EQUALIZER_TYPE = stringPreferencesKey("equalizer_type")
         val EQUALIZER_PREAMP = stringPreferencesKey("equalizer_preamp")
+        val EQUALIZER_PER_OUTPUT = stringPreferencesKey("equalizer_per_output")
         val DELAY_ENABLED = stringPreferencesKey("delay_enabled")
         val DELAY_TIME_MS = stringPreferencesKey("delay_time_ms")
         val DELAY_FEEDBACK = stringPreferencesKey("delay_feedback")
         val DELAY_MIX = stringPreferencesKey("delay_mix")
         val REVERB_ENABLED = stringPreferencesKey("reverb_enabled")
+        val EIGHT_D_ENABLED = stringPreferencesKey("eight_d_enabled")
+        val EIGHT_D_DIRECTION = stringPreferencesKey("eight_d_direction")
+        val EIGHT_D_PERIOD_SECONDS = stringPreferencesKey("eight_d_period_seconds")
         val REVERB_PRESET = stringPreferencesKey("reverb_preset")
         val REVERB_MIX = stringPreferencesKey("reverb_mix")
+        val MODULATION_ENABLED = stringPreferencesKey("modulation_enabled")
+        val MODULATION_TYPE = stringPreferencesKey("modulation_type")
+        val MODULATION_SPEED_HZ = stringPreferencesKey("modulation_speed_hz")
+        val MODULATION_DEPTH = stringPreferencesKey("modulation_depth")
+        val MODULATION_MIX = stringPreferencesKey("modulation_mix")
+        val DISTORTION_ENABLED = stringPreferencesKey("distortion_enabled")
+        val DISTORTION_AMOUNT = stringPreferencesKey("distortion_amount")
+        val CROSSFEED_ENABLED = stringPreferencesKey("crossfeed_enabled")
+        val CROSSFEED_LEVEL = stringPreferencesKey("crossfeed_level")
+        val NIGHT_MODE_ENABLED = stringPreferencesKey("night_mode_enabled")
+        val NIGHT_MODE_LEVEL = stringPreferencesKey("night_mode_level")
+        val OUTPUT_MIX_ENABLED = stringPreferencesKey("output_mix_enabled")
+        val OUTPUT_MONO = stringPreferencesKey("output_mono")
+        val OUTPUT_BALANCE = stringPreferencesKey("output_balance")
         val SPOTIFY_CANVAS = stringPreferencesKey("spotify_canvas")
         val AM_ANIMATED_ARTWORK = stringPreferencesKey("am_animated_artwork")
         val SPOTIFY_CLIENT_TOKEN = stringPreferencesKey("spotify_client_token")
@@ -1896,11 +2217,18 @@ internal class DataStoreManagerImpl(
         val EXPLICIT_CONTENT_ENABLED = stringPreferencesKey("explicit_content_enabled")
 
         val DISCORD_TOKEN = stringPreferencesKey("discord_token")
+        val DISCORD_ACCESS_TOKEN = stringPreferencesKey("discord_access_token")
+        val DISCORD_REFRESH_TOKEN = stringPreferencesKey("discord_refresh_token")
+        val DISCORD_TOKEN_EXPIRES_AT = longPreferencesKey("discord_token_expires_at")
         val RICH_PRESENCE = stringPreferencesKey("rich_presence")
 
         val LASTFM_SESSION_KEY = stringPreferencesKey("lastfm_session_key")
         val LASTFM_USERNAME = stringPreferencesKey("lastfm_username")
         val LASTFM_SCROBBLE_ENABLED = stringPreferencesKey("lastfm_scrobble_enabled")
+
+        val LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
+        val LISTENBRAINZ_USERNAME = stringPreferencesKey("listenbrainz_username")
+        val LISTENBRAINZ_SCROBBLE_ENABLED = stringPreferencesKey("listenbrainz_scrobble_enabled")
 
         val LOCAL_TRACKING_ENABLED = stringPreferencesKey("local_tracking_enabled")
 
@@ -1915,3 +2243,11 @@ internal class DataStoreManagerImpl(
 }
 
 expect fun createDataStoreInstance(): DataStore<Preferences>
+
+/**
+ * A preferences file of its own beside the settings file, for state that belongs to this install
+ * only: backups copy the settings file, never these. [name] is the file name without
+ * `.preferences_pb`. DataStore allows one instance per file, so each name is created once, by a
+ * Koin single.
+ */
+expect fun createLocalDataStore(name: String): DataStore<Preferences>

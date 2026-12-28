@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.screen.home.wrapped.cards
 
+import com.rnfverse.rnfmusic.ui.component.asSquareArtistImage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -503,7 +504,7 @@ private fun WrappedYear.posterArtwork(): List<String> {
     val covers =
         topTracks.map { it.song.thumbnails } +
             topAlbums.map { it.album.thumbnails } +
-            topArtists.map { it.artist.thumbnails }
+            topArtists.map { it.artist.thumbnails.asSquareArtistImage() }
     return covers.mapNotNull { url -> url?.takeIf { it.isNotBlank() } }.distinctByArtwork()
 }
 

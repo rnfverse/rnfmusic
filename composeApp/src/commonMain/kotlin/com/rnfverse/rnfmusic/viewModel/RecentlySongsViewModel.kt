@@ -1,6 +1,7 @@
 package com.rnfverse.rnfmusic.viewModel
 
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
@@ -21,4 +22,15 @@ class RecentlySongsViewModel(
         ) {
             RecentPagingSource(songRepository)
         }.flow.cachedIn(viewModelScope)
+
+    /** Removes the songs from the listening history, then calls [onDone] (to refresh the list). */
+    fun deleteFromHistory(
+        videoIds: List<String>,
+        onDone: () -> Unit,
+    ) {
+        viewModelScope.launch {
+            songRepository.deleteSongsFromHistory(videoIds)
+            onDone()
+        }
+    }
 }

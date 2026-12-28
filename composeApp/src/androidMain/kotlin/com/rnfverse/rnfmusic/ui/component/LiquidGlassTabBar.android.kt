@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.lerp
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
@@ -144,9 +146,9 @@ fun LiquidGlassTabBar(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                // On press the blob inflates from 56dp up to ~76dp — past the 64dp bar height — so it
-                // visibly bulges out of the capsule row (Apple Music style), then springs back on release.
-                pressedScale = 76f / 56f,
+                // On press/drag the floating liquid-glass lens inflates boldly past the 64dp bar
+                // height (up to ~80dp), mimicking the iOS 26 / YouTube magnifying droplet slider.
+                pressedScale = 80f / 56f,
                 onDragStarted = { draggedFlag[0] = false },
                 onDragStopped = {
                     if (draggedFlag[0]) {
@@ -183,6 +185,14 @@ fun LiquidGlassTabBar(
             }
     }
 
+    val dynamicCapsuleShape =
+        RoundedCornerShape(
+            androidx.compose.ui.unit.lerp(8.dp, BarHeight / 2, com.rnfverse.rnfmusic.ui.theme.RnfUiPrefs.navBarRoundness),
+        )
+    // Records the bar capsule + resting pill + tab icons/labels so the floating magnifying lens
+    // droplet (drawn as a sibling ON TOP while dragging/transitioning) bends & refracts the real
+    // tab text and icons underneath it with chromatic aberration — just like iOS 26.
+    val tabsBackdrop = rememberLayerBackdrop()
     Box(
         modifier =
             modifier
@@ -195,107 +205,82 @@ fun LiquidGlassTabBar(
                 .pointerInput(barInteraction) { barInteraction.detectPress(this) },
         contentAlignment = Alignment.CenterStart,
     ) {
-        // 1) Dark frosted glass capsule — the exact same glass the MiniPlayer uses, so the bottom
-        // bar and the mini player read as one material (drawInteractiveGlass, no white veil).
-        // barInteraction makes the whole capsule respond to a press (scale + touch glow) like iOS;
-        // it's observe-only, so tab taps and the blob drag keep working.
-        Box(Modifier.matchParentSize().drawInteractiveGlass(isDark, backdrop, layer, { luminance.value }, CapsuleShape, barInteraction))
+        // Source layer recorded for the magnifying lens droplet (kept free of the lens itself so
+        // it never recursively samples itself).
+        Box(Modifier.matchParentSize().kyantLayerBackdrop(tabsBackdrop)) {
+            // 1) Dark frosted glass capsule — the exact same glass the MiniPlayer uses.
+            Box(Modifier.matchParentSize().drawInteractiveGlass(isDark, backdrop, layer, { luminance.value }, dynamicCapsuleShape, barInteraction))
 
-        // The bar may be handed any width from the folded circle up to its full width, and the glass
-        // above follows it. The blob and the tabs keep their full-width layout and are clipped to
-        // the glass instead, so a growing glass uncovers them from the start edge. The clip is off
-        // at rest, where the pressed blob has to bulge out of the capsule.
-        Box(Modifier.matchParentSize().unfoldingTabs(fullWidth, CapsuleShape)) {
-            Box(
-                Modifier
-                    .wrapContentSize(Alignment.CenterStart, unbounded = true)
-                    .size(fullWidth, BarHeight),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                // 2) Frosted blob selection indicator — slides behind the icons.
+            // The bar may be handed any width from the folded circle up to its full width, and the glass
+            // above follows it. The blob and the tabs keep their full-width layout and are clipped to
+            // the glass instead, so a growing glass uncovers them from the start edge.
+            Box(Modifier.matchParentSize().unfoldingTabs(fullWidth, dynamicCapsuleShape)) {
                 Box(
                     Modifier
-                        .graphicsLayer {
-                            // Per-tab slot start, no inset: the pill is exactly one tab wide, so any bias
-                            // here shifts it off its own tab (it used to be inset 4dp to match a pill that
-                            // was 8dp narrower than the slot).
-                            translationX =
-                                (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
-                                BarInset.toPx()
-                        }.drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { CapsuleShape },
-                            effects = {
-                                // Luminance only drives the blur here (frosted pill); brightness/contrast stay
-                                // neutral and the "đục đen" darkening is applied in onDrawSurface.
-                                val l = (luminance.value * 2f - 1f).let { sign(it) * it * it }
-                                val progress = dampedDrag.pressProgress
-                                vibrancy()
-                                colorControls(
-                                    brightness = 0.05f,
-                                    contrast = 1f,
-                                    saturation = 1.5f,
-                                )
-                                blur(
-                                    // Stronger than the bar's blur so the active pill reads as a clearly
-                                    // frosted surface (the previous amount was too weak / too close to the bar).
-                                    (if (l > 0f) lerp(8f.dp.toPx(), 16f.dp.toPx(), l) else lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)) +
-                                        20f.dp.toPx(),
-                                )
-                                lens(10f.dp.toPx() * progress, 14f.dp.toPx() * progress, chromaticAberration = true)
-                            },
-                            highlight = { Highlight.Default.copy(alpha = 0.6f) },
-                            shadow = { Shadow(radius = 4f.dp, alpha = 0.4f) },
-                            innerShadow = {
-                                val progress = dampedDrag.pressProgress
-                                InnerShadow(radius = 8f.dp * progress, alpha = progress)
-                            },
-                            layerBlock = {
-                                scaleX = dampedDrag.scaleX
-                                scaleY = dampedDrag.scaleY
-                                val velocity = dampedDrag.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                            },
-                            onDrawSurface = {
-                                // Active pill sits a touch above the bar. Dark theme: "đục đen" (black veil that
-                                // scales with the backdrop). Light theme: only a faint grey so the pill stays
-                                // clearly lighter than a heavy slab — the highlight/shadow do the separating.
-                                val lumNorm = ((luminance.value - 0.3f) / 0.5f).coerceIn(0f, 1f)
-                                val darken =
-                                    if (isDark) lerp(0.22f, 0.55f, lumNorm) else lerp(0.06f, 0.14f, lumNorm)
-                                drawRect(Color.Black.copy(alpha = darken))
-                            },
-                        ).width(tabWidth)
-                        .height(BlobHeight),
-                )
-
-                // 3) Crisp icons + labels on top, carrying the blob drag gesture.
-                Row(
-                    // Tabs tile exactly [BarInset..+tabWidth..], the same origin the blob uses above — any
-                    // mismatch here puts the icon off the centre of its own pill.
-                    Modifier
-                        .matchParentSize()
-                        .padding(horizontal = BarInset)
-                        .then(dampedDrag.modifier),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .wrapContentSize(Alignment.CenterStart, unbounded = true)
+                        .size(fullWidth, BarHeight),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    tabs.forEachIndexed { position, screen ->
-                        LiquidGlassTab(
-                            screen = screen,
-                            selected = currentIndex == position,
-                            width = tabWidth,
-                        ) {
-                            if (position == currentIndex) {
-                                // Re-tapping the active tab: snapshotFlow won't fire (state unchanged),
-                                // so call onTabSelected directly to keep the reload / scroll-to-top behaviour.
-                                onTabSelected(position)
-                            } else {
-                                // Navigate immediately on tap. Don't route this through snapshotFlow: a
-                                // concurrent drag-stop on the same Row can reset currentIndex back before the
-                                // flow emits, which silently drops the tap (observed: currentIndex stuck at 0).
-                                currentIndex = position
-                                onTabSelected(position)
+                    // 2) Resting frosted pill selection indicator — gently fades as it lifts into the
+                    // magnifying lens droplet during press/drag/switch, then settles back cleanly.
+                    val pillRestAlpha = (1f - dampedDrag.pressProgress * 0.65f).coerceIn(0.25f, 1f)
+                    Box(
+                        Modifier
+                            .graphicsLayer {
+                                translationX =
+                                    (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                                    BarInset.toPx()
+                                alpha = pillRestAlpha
+                            }.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { dynamicCapsuleShape },
+                                effects = {
+                                    val l = (luminance.value * 2f - 1f).let { sign(it) * it * it }
+                                    vibrancy()
+                                    colorControls(
+                                        brightness = 0.05f,
+                                        contrast = 1f,
+                                        saturation = 1.5f,
+                                    )
+                                    blur(
+                                        (
+                                            (if (l > 0f) lerp(8f.dp.toPx(), 16f.dp.toPx(), l) else lerp(8f.dp.toPx(), 2f.dp.toPx(), -l)) +
+                                                20f.dp.toPx()
+                                        ) * LiquidGlassLook.blurFactor,
+                                    )
+                                },
+                                highlight = { Highlight.Default.copy(alpha = 0.65f) },
+                                shadow = { Shadow(radius = 4f.dp, alpha = 0.35f) },
+                                onDrawSurface = {
+                                    val lumNorm = ((luminance.value - 0.3f) / 0.5f).coerceIn(0f, 1f)
+                                    val darken =
+                                        if (isDark) lerp(0.20f, 0.48f, lumNorm) else lerp(0.06f, 0.14f, lumNorm)
+                                    drawGlassVeil(isDark, darken, Color.Black)
+                                },
+                            ).width(tabWidth)
+                            .height(BlobHeight),
+                    )
+
+                    // 3) Crisp icons + labels, carrying the blob drag gesture.
+                    Row(
+                        Modifier
+                            .matchParentSize()
+                            .padding(horizontal = BarInset)
+                            .then(dampedDrag.modifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        tabs.forEachIndexed { position, screen ->
+                            LiquidGlassTab(
+                                screen = screen,
+                                selected = currentIndex == position,
+                                width = tabWidth,
+                            ) {
+                                if (position == currentIndex) {
+                                    onTabSelected(position)
+                                } else {
+                                    currentIndex = position
+                                    onTabSelected(position)
+                                }
                             }
                         }
                     }
@@ -303,7 +288,60 @@ fun LiquidGlassTabBar(
             }
         }
 
-        // 4) Folded into the circle, the bar shows [collapsedContent] in place of its tabs.
+        // 4) Floating iOS 26 optical magnifying lens droplet — sibling drawn ON TOP of the recorded
+        // bar while pressing, dragging, or transitioning between tabs. Refracts and magnifies the
+        // real tab icons & labels underneath with prismatic chromatic aberration along the rim!
+        val lensProgress = dampedDrag.pressProgress
+        if (lensProgress > 0.005f) {
+            Box(Modifier.matchParentSize().unfoldingTabs(fullWidth, dynamicCapsuleShape)) {
+                Box(
+                    Modifier
+                        .wrapContentSize(Alignment.CenterStart, unbounded = true)
+                        .size(fullWidth, BarHeight),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(
+                        Modifier
+                            .graphicsLayer {
+                                translationX =
+                                    (if (isLtr) dampedDrag.value else (tabsCount - 1) - dampedDrag.value) * tabWidthPx +
+                                    BarInset.toPx()
+                                alpha = lensProgress.coerceIn(0f, 1f)
+                            }.drawBackdrop(
+                                backdrop = tabsBackdrop,
+                                shape = { dynamicCapsuleShape },
+                                effects = {
+                                    vibrancy()
+                                    lens(
+                                        18f.dp.toPx() * lensProgress,
+                                        26f.dp.toPx() * lensProgress,
+                                        chromaticAberration = true,
+                                    )
+                                },
+                                highlight = { Highlight.Default.copy(alpha = 0.90f * lensProgress) },
+                                shadow = { Shadow(radius = 8f.dp, alpha = 0.45f * lensProgress) },
+                                innerShadow = {
+                                    InnerShadow(radius = 10f.dp * lensProgress, alpha = 0.65f * lensProgress)
+                                },
+                                layerBlock = {
+                                    val velocity = dampedDrag.velocity / 10f
+                                    // Smooth fluid stretch along drag velocity + vertical droplet bulge
+                                    scaleX = (dampedDrag.scaleX / (1f - (velocity * 0.85f).fastCoerceIn(-0.24f, 0.24f))) * 1.06f
+                                    scaleY = dampedDrag.scaleY * (1f - (velocity * 0.22f).fastCoerceIn(-0.18f, 0.18f))
+                                },
+                                onDrawSurface = {
+                                    // Keep the moving droplet clear so the refracted icons & rainbow
+                                    // chromatic edges shine crisply through it.
+                                    drawRect(Color.White.copy(alpha = 0.05f * lensProgress))
+                                },
+                            ).width(tabWidth)
+                            .height(BlobHeight),
+                    )
+                }
+            }
+        }
+
+        // 5) Folded into the circle, the bar shows [collapsedContent] in place of its tabs.
         if (collapsedContent != null) {
             Box(Modifier.matchParentSize().foldedCircle(fullWidth), contentAlignment = Alignment.Center) {
                 collapsedContent()

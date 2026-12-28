@@ -9,11 +9,13 @@ import com.rnfverse.rnfmusic.ui.icon.Home
 import com.rnfverse.rnfmusic.ui.icon.LibraryMusic
 import com.rnfverse.rnfmusic.ui.icon.Search
 import com.rnfverse.rnfmusic.ui.icon.Sensors
+import com.rnfverse.rnfmusic.ui.icon.Shuffle
 import com.rnfverse.rnfmusic.ui.icon.SimpIcons
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.AnalyticsDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.home.HomeDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.LibraryDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.library.MixForYouDestination
+import com.rnfverse.rnfmusic.ui.navigation.destination.library.RnfMixDestination
 import com.rnfverse.rnfmusic.ui.navigation.destination.search.SearchDestination
 import com.rnfverse.rnfmusic.viewModel.SharedViewModel
 import org.jetbrains.compose.resources.StringResource
@@ -22,6 +24,7 @@ import rnfmusic.composeapp.generated.resources.analytics
 import rnfmusic.composeapp.generated.resources.home
 import rnfmusic.composeapp.generated.resources.library
 import rnfmusic.composeapp.generated.resources.mix
+import rnfmusic.composeapp.generated.resources.rnfmix_title
 import rnfmusic.composeapp.generated.resources.search
 import kotlin.reflect.KClass
 
@@ -105,6 +108,19 @@ sealed class BottomNavScreen(
         icon = {
             Icon(
                 imageVector = SimpIcons.Sensors,
+                contentDescription = null,
+            )
+        },
+    )
+
+    // Your artists as one continuous mix.
+    data object RnfMix : BottomNavScreen(
+        ordinal = 5,
+        destination = RnfMixDestination,
+        title = Res.string.rnfmix_title,
+        icon = {
+            Icon(
+                imageVector = SimpIcons.Shuffle,
                 contentDescription = null,
             )
         },

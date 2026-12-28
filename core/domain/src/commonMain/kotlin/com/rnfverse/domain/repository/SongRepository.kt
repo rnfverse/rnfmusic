@@ -4,11 +4,16 @@ import com.rnfverse.domain.data.entities.QueueEntity
 import com.rnfverse.domain.data.entities.SongEntity
 import com.rnfverse.domain.data.entities.SongInfoEntity
 import com.rnfverse.domain.data.model.browse.album.Track
+import com.rnfverse.domain.data.model.comments.YouTubeComment
+import com.rnfverse.domain.data.model.comments.YouTubeCommentsPage
 import com.rnfverse.domain.data.model.download.DownloadProgress
+import com.rnfverse.domain.data.model.genre.SongGenre
 import com.rnfverse.domain.data.model.streams.YouTubeWatchEndpoint
 import com.rnfverse.domain.utils.Resource
+import com.rnfverse.domain.utils.YouTubeLikeStatus
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.LocalDateTime
+import com.rnfverse.domain.data.entities.PendingDownloadEntity
 
 interface SongRepository {
     fun getAllSongs(limit: Int): Flow<List<SongEntity>>
@@ -43,6 +48,37 @@ interface SongRepository {
     suspend fun downloadAllLikedSongs(): Int
 
     /**
+     * One Smart downloads pass. Keeps the [count] songs scored highest from the last 30 days of
+     * local tracking downloaded, marking each with [SongEntity.SMART_DOWNLOAD], and removes the
+     * oldest marked songs once more than [count] are kept. Songs the user downloaded themselves carry
+     * no mark and are never touched.
+     *
+     * @return how many songs were newly queued for download.
+     */
+    suspend fun runSmartDownloads(count: Int): Int
+
+    /** Downloads paused by Pause all or failed, waiting for Resume or Retry, oldest first. */
+    fun getPendingDownloads(): Flow<List<PendingDownloadEntity>>
+
+    suspend fun getPendingDownloads(reason: Int): List<PendingDownloadEntity>
+
+    /** Records [videoId] as paused or failed ([PendingDownloadEntity.PAUSED], [PendingDownloadEntity.FAILED]). */
+    suspend fun setPendingDownload(
+        videoId: String,
+        reason: Int,
+        title: String? = null,
+        thumbnail: String? = null,
+    )
+
+    suspend fun clearPendingDownload(videoId: String)
+
+    /** Clears the rows of [reason], or every row when it is null. */
+    suspend fun clearPendingDownloads(reason: Int? = null)
+
+    /** Smart downloads switched off: removes every marked song, except the ones the user now keeps. */
+    suspend fun clearSmartDownloads()
+
+    /**
      * Erase the local listening history and drop every song row nothing refers to any more.
      *
      * A song is kept when its id appears anywhere else at all: in an album, a YouTube playlist, a
@@ -54,11 +90,47 @@ interface SongRepository {
      */
     suspend fun clearHistoryAndOrphanedSongs(): Int
 
+    /**
+     * Removes the given songs from the listening history: their play events go, and each song that
+     * nothing else uses (no playlist, like, download or queue) is deleted too. Songs that are still
+     * part of something stay in the app but no longer count as listened.
+     */
+    suspend fun deleteSongsFromHistory(videoIds: List<String>): Int
+
     fun getCanvasSong(max: Int): Flow<List<SongEntity>>
 
     fun getSongById(id: String): Flow<SongEntity?>
 
     fun getSongAsFlow(id: String): Flow<SongEntity?>
+
+    /**
+     * Looks the song's genres up when a track starts, from the player handlers. Does nothing when
+     * [stored] is not null, local tracking is off, Downloaded music only is on, or the song is
+     * already being looked up. A failed request writes nothing, so the next start asks again.
+     */
+    fun requestGenres(
+        videoId: String,
+        stored: List<SongGenre>?,
+    )
+
+    /** The genres stored on the song's row as they change; null while never looked up. */
+    fun getSongGenres(videoId: String): Flow<List<SongGenre>?>
+
+    /**
+     * Looks the song's genres up now when its row has none (the Info sheet asks even with local
+     * tracking off). False when the request failed or Downloaded music only is on.
+     */
+    suspend fun lookUpGenres(videoId: String): Boolean
+
+    /** The `RDAT…` radio id of one genre, built the way the Radio builder builds it. */
+    fun genreRadioId(genre: SongGenre): String?
+
+    /**
+     * Shares the song's loudness, length, BPM, key and genres with the RnfMusic Lyrics server, from
+     * the player handlers once the song has been listened to. Does nothing unless "Help build lyrics
+     * database" is on, or in Downloaded music only; returns at once.
+     */
+    fun contributeAudioAnalysis(videoId: String)
 
     fun insertSong(songEntity: SongEntity): Flow<Long>
 
@@ -126,9 +198,11 @@ interface SongRepository {
 
     fun getSongInfo(videoId: String): Flow<SongInfoEntity?>
 
-    suspend fun getLikeStatus(videoId: String): Flow<Boolean>
+    suspend fun getLikeStatus(videoId: String): Flow<YouTubeLikeStatus>
 
     suspend fun addToYouTubeLiked(mediaId: String?): Flow<Int>
+
+    suspend fun addToYouTubeDisliked(mediaId: String?): Flow<Int>
 
     suspend fun removeFromYouTubeLiked(mediaId: String?): Flow<Int>
 
@@ -140,6 +214,30 @@ interface SongRepository {
     ): Flow<DownloadProgress>
 
     fun getRelatedData(videoId: String): Flow<Resource<Pair<List<Track>, String?>>>
+
+    /**
+     * A track's comments, from YouTube Music's Comments tab: the first page and its header.
+     * Success with null when the track has none (comments turned off, or a live stream with only its chat).
+     */
+    fun getComments(videoId: String): Flow<Resource<YouTubeCommentsPage?>>
+
+    /** Whatever a comments token loads: the next page, a thread's replies, or more of them. */
+    fun getCommentsPage(token: String): Flow<Resource<YouTubeCommentsPage>>
+
+    /** Success with null when YouTube's answer did not carry the new comment back. */
+    fun postComment(
+        createCommentParams: String,
+        text: String,
+    ): Flow<Resource<YouTubeComment?>>
+
+    /** Success with null when YouTube's answer did not carry the new reply back. */
+    fun postCommentReply(
+        createReplyParams: String,
+        text: String,
+    ): Flow<Resource<YouTubeComment?>>
+
+    /** Like, dislike, or undo either: [action] is the token the comment carries for it. */
+    fun performCommentAction(action: String): Flow<Resource<Unit>>
 
     fun getRadioFromEndpoint(endpoint: YouTubeWatchEndpoint): Flow<Resource<Pair<List<Track>, String?>>>
 }

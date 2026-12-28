@@ -1,5 +1,6 @@
 package com.rnfverse.rnfmusic.ui.component
 
+import com.rnfverse.ktorext.getEngine
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -26,7 +27,6 @@ import com.rnfverse.rnfmusic.extension.rgbFactor
 import com.rnfverse.rnfmusic.getPlatform
 import com.rnfverse.rnfmusic.ui.theme.desktopPanelDark
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
 import io.ktor.http.Url
 
 /**
@@ -106,7 +106,7 @@ fun AmbientThemeGlow(
  */
 @Composable
 fun rememberNowPlayingGlowTint(thumbnailUrl: String?): Color? {
-    val networkLoader = rememberNetworkLoader(HttpClient(CIO))
+    val networkLoader = rememberNetworkLoader(HttpClient(getEngine()))
     val dominantColorState =
         rememberDominantColorState(
             defaultColor = Color.Unspecified,
