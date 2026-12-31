@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>RnfMusic Updates</title>
+    <link>https://rnfverse.github.io/rnfmusic/</link>
+    <description>News and updates for RnfMusic</description>
+    <item>
+      <title>RnfMusic v1.1.0 is out!</title>
+      <link>https://rnfverse.github.io/rnfmusic/v1-1-0</link>
+      <description>New lyrics sources, Global Top 100 Charts, redesigned Settings &amp; Profile, and cross-network QR login.</description>
+      <pubDate>Thu, 31 Dec 2026 06:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
