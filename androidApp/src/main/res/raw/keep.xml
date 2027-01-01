@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Looked up by name for Google sign-in, so resource shrinking must not remove it. -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/default_web_client_id" />

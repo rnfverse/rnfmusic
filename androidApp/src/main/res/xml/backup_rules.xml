@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  Android 8 to 11 (12+ uses data_extraction_rules.xml). The library only: database and pictures.
-  filesDir/datastore (cookies, tokens, settings) is deliberately not listed.
--->
-<full-backup-content>
-    <include domain="database" path="." />
-    <include domain="file" path="playlist_covers" />
-</full-backup-content>
