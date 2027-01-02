@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_github_profile">GitHub profile</string>
+    <string name="about_project">RnfMusic project</string>
+    <string name="artist_single">Artist</string>
+    <string name="local_songs_header">Local Songs</string>
+    <string name="local_songs_search">Search local songs</string>
+</resources>

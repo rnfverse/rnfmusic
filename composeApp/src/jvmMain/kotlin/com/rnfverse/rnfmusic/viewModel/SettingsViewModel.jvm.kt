@@ -1,0 +1,167 @@
+package com.rnfverse.rnfmusic.viewModel
+
+import com.eygraber.uri.Uri
+import com.rnfverse.common.DB_NAME
+import com.rnfverse.common.SETTINGS_FILENAME
+import com.rnfverse.data.io.getHomeFolderPath
+import com.rnfverse.domain.repository.CacheRepository
+import com.rnfverse.domain.repository.CommonRepository
+import com.rnfverse.logger.Logger
+import com.rnfverse.rnfmusic.extension.zipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import multiplatform.network.cmptoast.ToastGravity
+import multiplatform.network.cmptoast.showToast
+import org.jetbrains.compose.resources.getString
+import rnfmusic.composeapp.generated.resources.Res
+import rnfmusic.composeapp.generated.resources.restore_success
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import kotlin.system.exitProcess
+
+actual suspend fun calculateDataFraction(cacheRepository: CacheRepository): SettingsStorageSectionFraction? = null
+
+actual suspend fun readPickedFile(uri: Uri): ByteArray = File(uri.toString()).readBytes()
+
+actual suspend fun restoreNative(
+    commonRepository: CommonRepository,
+    uri: Uri,
+    getData: () -> Unit,
+) {
+    // Snapshot active RnfMusic profile/account keys so restore never logs out or changes the active account.
+    val preserveKeys =
+        listOf(
+            "rnf_onboarding_done",
+            "profile_name",
+            "profile_photo",
+            "profile_custom_photo",
+            "profile_photo_source",
+            "rnf_profile_name",
+            "rnf_profile_photo",
+            "rnf_profile_source",
+        )
+    runCatching {
+        val ds = org.koin.mp.KoinPlatform.getKoin().get<com.rnfverse.domain.manager.DataStoreManager>()
+        val props = java.util.Properties()
+        preserveKeys.forEach { key ->
+            val value = ds.getString(key).firstOrNull()
+            if (value != null) props.setProperty(key, value)
+        }
+        if (!props.isEmpty) {
+            val preserveFile = File(getHomeFolderPath(listOf(".rnfmusic")), "restore_preserve.properties")
+            preserveFile.parentFile?.mkdirs()
+            preserveFile.outputStream().use { props.store(it, "Preserve active RnfMusic account across restore") }
+        }
+    }
+    ZipInputStream(
+        FileInputStream(File(uri.toString())),
+    ).use { inputStream ->
+        var entry =
+            try {
+                inputStream.nextEntry
+            } catch (e: Exception) {
+                null
+            }
+        while (entry != null) {
+            Logger.d("BackupRestore", "Processing entry: ${entry.name}")
+            when {
+                entry.name == "$SETTINGS_FILENAME.preferences_pb" -> {
+                    File(getHomeFolderPath(listOf(".rnfmusic")), "$SETTINGS_FILENAME.preferences_pb")
+                        .outputStream()
+                        .use { outputStream ->
+                            inputStream.copyTo(outputStream)
+                        }
+                }
+
+                entry.name == DB_NAME -> {
+                    runBlocking(Dispatchers.IO) {
+                        commonRepository.databaseDaoCheckpoint()
+                        commonRepository.closeDatabase()
+                    }
+                    FileOutputStream(commonRepository.getDatabasePath()).use { outputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                }
+            }
+            entry = inputStream.nextEntry
+        }
+        withContext(Dispatchers.Main) {
+            showToast(getString(Res.string.restore_success), ToastGravity.Bottom)
+            showToast("App will restart to apply changes", ToastGravity.Bottom)
+            delay(2000)
+            exitProcess(0)
+        }
+    }
+}
+
+actual suspend fun backupNative(
+    commonRepository: CommonRepository,
+    uri: Uri,
+    backupDownloaded: Boolean,
+) {
+    FileOutputStream(File(uri.toString())).use {
+        it.buffered().zipOutputStream().use { outputStream ->
+            File(getHomeFolderPath(listOf(".rnfmusic")), "$SETTINGS_FILENAME.preferences_pb")
+                .inputStream()
+                .buffered()
+                .use { inputStream ->
+                    outputStream.putNextEntry(ZipEntry("$SETTINGS_FILENAME.preferences_pb"))
+                    inputStream.copyTo(outputStream)
+                }
+            runBlocking(Dispatchers.IO) {
+                commonRepository.databaseDaoCheckpoint()
+            }
+            FileInputStream(commonRepository.getDatabasePath()).use { inputStream ->
+                outputStream.putNextEntry(ZipEntry(DB_NAME))
+                inputStream.copyTo(outputStream)
+            }
+        }
+    }
+}
+
+actual fun getPackageName(): String = ""
+
+actual fun getFileDir(): String = ""
+
+private val INITIAL_SYSTEM_LOCALE: Locale = Locale.getDefault()
+private val ANDROID_REGION_SUBTAG_REGEX = Regex("-r([A-Za-z]{2})(?=-|$)")
+
+internal fun resolveDesktopLocale(
+    storedLanguage: String?,
+    systemDefault: Locale = INITIAL_SYSTEM_LOCALE,
+): Locale {
+    val primaryTag =
+        storedLanguage
+            ?.substringBefore(',')
+            ?.trim()
+            .orEmpty()
+    if (primaryTag.isEmpty()) {
+        return systemDefault
+    }
+    val normalized =
+        primaryTag
+            .replace('_', '-')
+            .replace(ANDROID_REGION_SUBTAG_REGEX, "-$1")
+    val mapped =
+        if (normalized.equals("id-ID", ignoreCase = true)) {
+            "in-ID"
+        } else {
+            normalized
+        }
+    val parsed = Locale.forLanguageTag(mapped)
+    if (parsed.language.isBlank() || parsed.language.equals("und", ignoreCase = true)) {
+        return systemDefault
+    }
+    return parsed
+}
+
+actual fun changeLanguageNative(code: String) {
+    Locale.setDefault(resolveDesktopLocale(code))
+}

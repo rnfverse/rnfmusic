@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="customize_sidebar">Customize side bar</string>
+    <string name="customize_sidebar_subtitle">Choose the tabs in the side bar and their order</string>
+    <string name="customize_sidebar_search_note">Search always stays at the end of the tabs.</string>
+    <string name="customize_sidebar_library_hint">Turn off to hide the Your library section</string>
+    <string name="sidebar_expand">Expand side bar</string>
+    <string name="sidebar_collapse">Collapse side bar</string>
+</resources>

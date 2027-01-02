@@ -1,0 +1,472 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Existing collections (preserved verbatim):
+//
+// Collection: /users/{uid}/{document=**}
+//   Owner-only private user data.
+//
+// Collection: /shares/{code} (and subcollection /parts/{part})
+//   Shared playlists readable via `get` by authenticated users; owner-writable.
+//
+// Global Stats collections (anonymous aggregated stats, zero PII):
+//   Publicly readable (read-only) for signed-out / guest users viewing Global Charts;
+//   all writes remain strictly authenticated and validated.
+//
+// Document: /global_stats/totals
+// Fields:
+//   - totalListeningMs: int (required, >= 0; create 0..7200000; update delta 0..7200000)
+//   - totalPlays: int (required, >= 0; create 0..200; update delta 0..200)
+//   - hours: map (optional, keys in h0..h23 only; each value int >= 0;
+//       create/new-key 0..200; update delta 0..200; existing keys cannot be removed)
+//
+// Collections:
+//   - /global_songs/{videoId}
+//   - /global_periods/{period}/songs/{videoId}
+// Document IDs:
+//   - period: string (length 6..12, ^[A-Za-z0-9_-]+$, e.g. 2026_12 or 2026_W52)
+//   - videoId: string (length 1..128)
+// Fields:
+//   - title: string (required, length 1..200)
+//   - artist: string (required, length 0..200)
+//   - thumbnail: string (optional, length 0..500)
+//   - country: string (optional, exact 2 uppercase ASCII letters ^[A-Z]{2}$)
+//   - plays: int (required, >= 0; create 0..50; update delta 0..50)
+//   - totalMs: int (required, >= 0; create 0..1800000; update delta 0..1800000)
+//   - likes: int (required, >= 0; create 0..1; update delta -1..1, clamped >= 0)
+//
+// Collections:
+//   - /global_artists/{artistId}
+//   - /global_periods/{period}/artists/{artistId}
+// Document IDs:
+//   - period: string (length 6..12, ^[A-Za-z0-9_-]+$, e.g. 2026_12 or 2026_W52)
+//   - artistId: string (length 1..128)
+// Fields:
+//   - name: string (required, length 1..200)
+//   - thumbnail: string (optional, length 0..500)
+//   - country: string (optional, exact 2 uppercase ASCII letters ^[A-Z]{2}$)
+//   - plays: int (required, >= 0; create 0..50; update delta 0..50)
+//   - totalMs: int (required, >= 0; create 0..1800000; update delta 0..1800000)
+//   - likes: int (required, >= 0; create 0..1; update delta -1..1, clamped >= 0)
+//
+// Collection: /global_presence/{sessionId}
+// Document ID: sessionId (string, matches ^s_[0-9]{1,20}$)
+// Fields:
+//   - activeAtMs: int (required, > 0, within +/- 24h of request.time.toMillis())
+//
+// Collection: /qr_relay/{sessionId}
+//   End-to-end AES-256-GCM encrypted one-shot Desktop QR login relay.
+//   Exact-ID `get` only (no list, no update); authenticated owner create/delete.
+// Document ID: sessionId (string, matches ^[A-Za-z0-9_-]{24,64}$)
+// Fields:
+//   - owner: string (required, immutable, must equal request.auth.uid)
+//   - cipher: string (required, immutable, length 1..800000)
+//   - expiresAtMs: int (required, immutable, > request.time.toMillis() and <= request.time.toMillis() + 300000)
+//
+// Collection: /announcements/{id}
+//   Admin-authored in-app announcements managed strictly from Firebase Console
+//   (shown inside RnfMusic's Notifications page on Android & Desktop).
+//   Public read-only; no client writes.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidDocId(docId) {
+      return docId is string && docId.size() > 0 && docId.size() <= 128;
+    }
+
+    function isValidPeriodId(period) {
+      return period is string
+        && period.size() >= 6
+        && period.size() <= 12
+        && period.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isValidSessionId(sessionId) {
+      return sessionId is string && sessionId.matches('^s_[0-9]{1,20}$');
+    }
+
+    function isValidQrSessionId(sessionId) {
+      return sessionId is string && sessionId.matches('^[A-Za-z0-9_-]{24,64}$');
+    }
+
+    function hasOnlyKeys(data, allowedKeys) {
+      return data.keys().hasOnly(allowedKeys);
+    }
+
+    function hasAllKeys(data, requiredKeys) {
+      return data.keys().hasAll(requiredKeys);
+    }
+
+    function isValidString(data, field, minLen, maxLen) {
+      return field in data
+        && data[field] is string
+        && data[field].size() >= minLen
+        && data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data)
+        || (data[field] is string
+            && data[field].size() >= minLen
+            && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalCountry(data) {
+      return !('country' in data)
+        || (data.country is string && data.country.matches('^[A-Z]{2}$'));
+    }
+
+    function isValidDeltaNonNegative(newVal, oldVal, maxDelta) {
+      return newVal is int
+        && oldVal is int
+        && oldVal >= 0
+        && newVal >= oldVal
+        && (newVal - oldVal) <= maxDelta;
+    }
+
+    function isValidLikesDelta(newVal, oldVal) {
+      return newVal is int
+        && oldVal is int
+        && oldVal >= 0
+        && newVal >= 0
+        && (newVal - oldVal) >= -1
+        && (newVal - oldVal) <= 1;
+    }
+
+    function hourKeys() {
+      return [
+        'h0', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7',
+        'h8', 'h9', 'h10', 'h11', 'h12', 'h13', 'h14', 'h15',
+        'h16', 'h17', 'h18', 'h19', 'h20', 'h21', 'h22', 'h23'
+      ];
+    }
+
+    function isValidHourCreate(hours, k) {
+      return !(k in hours)
+        || (hours[k] is int && hours[k] >= 0 && hours[k] <= 200);
+    }
+
+    function isValidHourUpdate(newHours, oldHours, k) {
+      return !(k in newHours)
+        || (
+          !(k in oldHours)
+            ? (newHours[k] is int && newHours[k] >= 0 && newHours[k] <= 200)
+            : isValidDeltaNonNegative(newHours[k], oldHours[k], 200)
+        );
+    }
+
+    function isValidHoursCreate(hours) {
+      return hours is map
+        && hours.keys().hasOnly(hourKeys())
+        && isValidHourCreate(hours, 'h0')
+        && isValidHourCreate(hours, 'h1')
+        && isValidHourCreate(hours, 'h2')
+        && isValidHourCreate(hours, 'h3')
+        && isValidHourCreate(hours, 'h4')
+        && isValidHourCreate(hours, 'h5')
+        && isValidHourCreate(hours, 'h6')
+        && isValidHourCreate(hours, 'h7')
+        && isValidHourCreate(hours, 'h8')
+        && isValidHourCreate(hours, 'h9')
+        && isValidHourCreate(hours, 'h10')
+        && isValidHourCreate(hours, 'h11')
+        && isValidHourCreate(hours, 'h12')
+        && isValidHourCreate(hours, 'h13')
+        && isValidHourCreate(hours, 'h14')
+        && isValidHourCreate(hours, 'h15')
+        && isValidHourCreate(hours, 'h16')
+        && isValidHourCreate(hours, 'h17')
+        && isValidHourCreate(hours, 'h18')
+        && isValidHourCreate(hours, 'h19')
+        && isValidHourCreate(hours, 'h20')
+        && isValidHourCreate(hours, 'h21')
+        && isValidHourCreate(hours, 'h22')
+        && isValidHourCreate(hours, 'h23');
+    }
+
+    function isValidHoursDelta(newHours, oldHours) {
+      return isValidHourUpdate(newHours, oldHours, 'h0')
+        && isValidHourUpdate(newHours, oldHours, 'h1')
+        && isValidHourUpdate(newHours, oldHours, 'h2')
+        && isValidHourUpdate(newHours, oldHours, 'h3')
+        && isValidHourUpdate(newHours, oldHours, 'h4')
+        && isValidHourUpdate(newHours, oldHours, 'h5')
+        && isValidHourUpdate(newHours, oldHours, 'h6')
+        && isValidHourUpdate(newHours, oldHours, 'h7')
+        && isValidHourUpdate(newHours, oldHours, 'h8')
+        && isValidHourUpdate(newHours, oldHours, 'h9')
+        && isValidHourUpdate(newHours, oldHours, 'h10')
+        && isValidHourUpdate(newHours, oldHours, 'h11')
+        && isValidHourUpdate(newHours, oldHours, 'h12')
+        && isValidHourUpdate(newHours, oldHours, 'h13')
+        && isValidHourUpdate(newHours, oldHours, 'h14')
+        && isValidHourUpdate(newHours, oldHours, 'h15')
+        && isValidHourUpdate(newHours, oldHours, 'h16')
+        && isValidHourUpdate(newHours, oldHours, 'h17')
+        && isValidHourUpdate(newHours, oldHours, 'h18')
+        && isValidHourUpdate(newHours, oldHours, 'h19')
+        && isValidHourUpdate(newHours, oldHours, 'h20')
+        && isValidHourUpdate(newHours, oldHours, 'h21')
+        && isValidHourUpdate(newHours, oldHours, 'h22')
+        && isValidHourUpdate(newHours, oldHours, 'h23');
+    }
+
+    // ===============================================================
+    // Domain Validators (used in BOTH create and update)
+    // ===============================================================
+
+    function isValidGlobalTotals(data) {
+      let allowed = ['totalListeningMs', 'totalPlays', 'hours'];
+      let required = ['totalListeningMs', 'totalPlays'];
+      return hasOnlyKeys(data, allowed)
+        && hasAllKeys(data, required)
+        && data.totalListeningMs is int
+        && data.totalListeningMs >= 0
+        && data.totalPlays is int
+        && data.totalPlays >= 0
+        && (!('hours' in data) || (data.hours is map && data.hours.keys().hasOnly(hourKeys())));
+    }
+
+    function isValidGlobalTotalsHoursCreate(data) {
+      return !('hours' in data) || isValidHoursCreate(data.hours);
+    }
+
+    function isValidGlobalTotalsHoursUpdate(newData, oldData) {
+      return !('hours' in oldData)
+        ? isValidGlobalTotalsHoursCreate(newData)
+        : (
+            'hours' in newData
+            && oldData.hours is map
+            && newData.hours is map
+            && newData.hours.keys().hasOnly(hourKeys())
+            && newData.hours.diff(oldData.hours).removedKeys().size() == 0
+            && isValidHoursDelta(newData.hours, oldData.hours)
+          );
+    }
+
+    function isValidGlobalSong(data) {
+      let allowed = ['title', 'artist', 'thumbnail', 'country', 'plays', 'totalMs', 'likes'];
+      let required = ['title', 'artist', 'plays', 'totalMs', 'likes'];
+      return hasOnlyKeys(data, allowed)
+        && hasAllKeys(data, required)
+        && isValidString(data, 'title', 1, 200)
+        && isValidString(data, 'artist', 0, 200)
+        && isValidOptionalString(data, 'thumbnail', 0, 500)
+        && isValidOptionalCountry(data)
+        && data.plays is int && data.plays >= 0
+        && data.totalMs is int && data.totalMs >= 0
+        && data.likes is int && data.likes >= 0;
+    }
+
+    function isValidGlobalArtist(data) {
+      let allowed = ['name', 'thumbnail', 'country', 'plays', 'totalMs', 'likes'];
+      let required = ['name', 'plays', 'totalMs', 'likes'];
+      return hasOnlyKeys(data, allowed)
+        && hasAllKeys(data, required)
+        && isValidString(data, 'name', 1, 200)
+        && isValidOptionalString(data, 'thumbnail', 0, 500)
+        && isValidOptionalCountry(data)
+        && data.plays is int && data.plays >= 0
+        && data.totalMs is int && data.totalMs >= 0
+        && data.likes is int && data.likes >= 0;
+    }
+
+    function isValidInitialStats(data) {
+      return data.plays >= 0 && data.plays <= 50
+        && data.totalMs >= 0 && data.totalMs <= 1800000
+        && data.likes >= 0 && data.likes <= 1;
+    }
+
+    function isValidStatsUpdate(newData, oldData) {
+      return isValidDeltaNonNegative(newData.plays, oldData.plays, 50)
+        && isValidDeltaNonNegative(newData.totalMs, oldData.totalMs, 1800000)
+        && isValidLikesDelta(newData.likes, oldData.likes);
+    }
+
+    function isValidPresence(data) {
+      let keys = ['activeAtMs'];
+      return hasOnlyKeys(data, keys)
+        && hasAllKeys(data, keys)
+        && data.activeAtMs is int
+        && data.activeAtMs > 0
+        && data.activeAtMs >= request.time.toMillis() - 86400000
+        && data.activeAtMs <= request.time.toMillis() + 86400000;
+    }
+
+    function isValidQrRelay(data) {
+      let keys = ['owner', 'cipher', 'expiresAtMs'];
+      return hasOnlyKeys(data, keys)
+        && hasAllKeys(data, keys)
+        && data.owner is string
+        && data.owner == request.auth.uid
+        && data.cipher is string
+        && data.cipher.size() > 0
+        && data.cipher.size() <= 800000
+        && data.expiresAtMs is int
+        && data.expiresAtMs > request.time.toMillis()
+        && data.expiresAtMs <= request.time.toMillis() + 300000;
+    }
+
+    // ===============================================================
+    // Existing Rules (preserved verbatim)
+    // ===============================================================
+
+    // Each account sees only its own data.
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Shared playlists: anyone signed in who knows the code may read it. No listing.
+    match /shares/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      match /parts/{part} {
+        allow get: if request.auth != null;
+        allow create, update: if request.auth != null
+          && getAfter(/databases/$(database)/documents/shares/$(code)).data.owner == request.auth.uid;
+        allow delete: if request.auth != null
+          && get(/databases/$(database)/documents/shares/$(code)).data.owner == request.auth.uid;
+      }
+    }
+
+    // ===============================================================
+    // Anonymous Aggregated Global Stats & Top 100 Charts
+    // ===============================================================
+
+    // Single aggregate totals document: public get only (no list, no delete); authenticated writes only.
+    match /global_stats/totals {
+      allow get: if true;
+      allow list, delete: if false;
+      allow create: if isAuthenticated()
+        && isValidGlobalTotals(request.resource.data)
+        && request.resource.data.totalListeningMs <= 7200000
+        && request.resource.data.totalPlays <= 200
+        && isValidGlobalTotalsHoursCreate(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidGlobalTotals(request.resource.data)
+        && isValidDeltaNonNegative(
+             request.resource.data.totalListeningMs,
+             resource.data.totalListeningMs,
+             7200000
+           )
+        && isValidDeltaNonNegative(
+             request.resource.data.totalPlays,
+             resource.data.totalPlays,
+             200
+           )
+        && isValidGlobalTotalsHoursUpdate(request.resource.data, resource.data);
+    }
+
+    // All-time global songs leaderboard (public get + list for Top 100 queries; no delete; authenticated writes only).
+    match /global_songs/{videoId} {
+      allow read: if true;
+      allow create: if isAuthenticated()
+        && isValidDocId(videoId)
+        && isValidGlobalSong(request.resource.data)
+        && isValidInitialStats(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidDocId(videoId)
+        && isValidGlobalSong(request.resource.data)
+        && isValidStatsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // All-time global artists leaderboard (public get + list for Top 50 queries; no delete; authenticated writes only).
+    match /global_artists/{artistId} {
+      allow read: if true;
+      allow create: if isAuthenticated()
+        && isValidDocId(artistId)
+        && isValidGlobalArtist(request.resource.data)
+        && isValidInitialStats(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidDocId(artistId)
+        && isValidGlobalArtist(request.resource.data)
+        && isValidStatsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Period-bucketed charts (e.g. /global_periods/2026_12 or /global_periods/2026_W52).
+    // Parent period doc stays denied by the catch-all rule below.
+    // Public read (for valid period IDs); authenticated writes only.
+    match /global_periods/{period}/songs/{videoId} {
+      allow read: if isValidPeriodId(period);
+      allow create: if isAuthenticated()
+        && isValidPeriodId(period)
+        && isValidDocId(videoId)
+        && isValidGlobalSong(request.resource.data)
+        && isValidInitialStats(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidPeriodId(period)
+        && isValidDocId(videoId)
+        && isValidGlobalSong(request.resource.data)
+        && isValidStatsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    match /global_periods/{period}/artists/{artistId} {
+      allow read: if isValidPeriodId(period);
+      allow create: if isAuthenticated()
+        && isValidPeriodId(period)
+        && isValidDocId(artistId)
+        && isValidGlobalArtist(request.resource.data)
+        && isValidInitialStats(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidPeriodId(period)
+        && isValidDocId(artistId)
+        && isValidGlobalArtist(request.resource.data)
+        && isValidStatsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Ephemeral anonymous session heartbeat for live listener counter (public read, no delete; authenticated writes only).
+    match /global_presence/{sessionId} {
+      allow read: if true;
+      allow create: if isAuthenticated()
+        && isValidSessionId(sessionId)
+        && isValidPresence(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidSessionId(sessionId)
+        && isValidPresence(request.resource.data);
+      allow delete: if false;
+    }
+
+    // End-to-end AES-256-GCM encrypted one-shot Desktop QR login relay.
+    // Exact unguessable ID `get` only so an unauthenticated Desktop polling its own
+    // freshly generated session can fetch the ciphertext; no listing, single-use immutable.
+    match /qr_relay/{sessionId} {
+      allow get: if isValidQrSessionId(sessionId);
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidQrSessionId(sessionId)
+        && isValidQrRelay(request.resource.data);
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.owner == request.auth.uid;
+    }
+
+    // Admin-authored in-app announcements (managed strictly from Firebase Console).
+    // Public read-only for both signed-in and guest users; no client writes allowed.
+    match /announcements/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Default deny for all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

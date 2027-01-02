@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accounts_title">Accounts</string>
+    <string name="account_rnf_title">RnfMusic account</string>
+    <string name="account_rnf_signed_out">Not signed in</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_youtube_title">YouTube</string>
+    <string name="account_youtube_signed_out">Not connected</string>
+    <string name="account_youtube_connect">Connect</string>
+    <string name="account_youtube_logged_in">Connected</string>
+    <string name="account_not_available">Not available in this build</string>
+    <string name="account_working">Please wait…</string>
+</resources>
